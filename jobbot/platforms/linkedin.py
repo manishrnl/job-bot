@@ -197,6 +197,7 @@ def save_application_draft(page, scope, job, resume_pdf, cover_pdf, reason):
             return "draft_saved", f"LinkedIn draft; local copy: {draft_path}"
 
     console.print(f"  [yellow]No LinkedIn save-draft option appeared. Local recovery copy saved: {draft_path}[/]")
+    discard(page)
     return "draft_local", f"local recovery copy: {draft_path}"
 
 
@@ -311,7 +312,7 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
     a = CFG["apply"]
     workers = int(a.get("parallel_resumes", 3))
     lo, hi = a.get("delay_seconds", [20, 45])
-    jobs = discover(profile, keywords, location, want=max(limit * 4, 20))
+    jobs = discover(profile, keywords, location, want=max(limit * 10, 100))
     pool = ThreadPoolExecutor(workers)
     pending, done, next_ok = set(), 0, 0.0
     tally = {}
@@ -325,7 +326,6 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
             pending.add(pool.submit(prepare, profile, job))
 
     t0 = time.time()
-    stop_after_draft = False
     refill()
     try:
         while pending and done < limit:
@@ -365,15 +365,11 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
                 color = {"applied": "green", "dry_run": "cyan", "draft_saved": "yellow", "draft_local": "yellow"}.get(status, "red")
                 console.print(f"  => [bold {color}]{status}[/] {note}")
                 if status in ("draft_saved", "draft_local"):
-                    stop_after_draft = True
-                    console.print("  [dim]Stopping this run so the incomplete application is not navigated away from.[/]")
-                    break
+                    console.print("  [dim]Incomplete form saved; continuing with the next job.[/]")
                 if status in ("applied", "dry_run"):
                     done += 1
                     next_ok = time.time() + random.uniform(lo, hi)
                     console.print(f"  [dim]{done}/{limit} done[/]")
-            if stop_after_draft:
-                break
             refill()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)

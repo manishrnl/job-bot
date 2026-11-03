@@ -22,8 +22,8 @@ resume:
   target_role: "Backend Engineer"  # default role for `jobbot build`
   accent_color: "#1F4E79"   # headings colour; keep it dark for print/ATS
   pages: auto               # auto | 1 | 2
-  min_score: 85             # tailor loop tries to reach this ATS score
-  refine_passes: 1          # extra rewrite passes when below min_score (each ~30-60s)
+  min_score: 90             # tailor loop tries to reach this ATS score
+  refine_passes: 2          # extra rewrite passes when below min_score (each ~30-60s)
 
 search:
   keywords:
@@ -82,7 +82,7 @@ answers:
     answer: "0"
   - match:
       - notice period
-    answer: "30"
+    answer: "15"
   - match:
       - current ctc
       - current salary
@@ -118,4 +118,4 @@ answers:
   - match:
       - immediate joiner
       - join immediately
-    answer: "No"
+    answer: "Yes"
