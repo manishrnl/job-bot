@@ -77,10 +77,12 @@ def posted_seconds(spec):
     return n * {"m": 60, "h": 3600, "d": 86400, "w": 604800}[unit]
 
 
-def search(keywords, location, want, skip=lambda job_id: False):
-    """Yield dicts {id, title, company, location, url} newest first, Easy Apply filter on."""
+def search(keywords, location, want, skip=lambda job_id: False, easy_apply_only=True):
+    """Yield LinkedIn jobs newest first, optionally limiting results to Easy Apply."""
     s = CFG["search"]
-    q = {"keywords": keywords, "location": location, "f_AL": "true", "sortBy": "DD"}
+    q = {"keywords": keywords, "location": location, "sortBy": "DD"}
+    if easy_apply_only:
+        q["f_AL"] = "true"
     secs = posted_seconds(s.get("posted_within") or (f"{s['posted_within_days']}d" if s.get("posted_within_days") else ""))
     if secs:
         q["f_TPR"] = f"r{secs}"

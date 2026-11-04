@@ -90,6 +90,7 @@ On Windows, use `.\jb` (it runs `jb.cmd`) wherever this README says `./jb`.
 ```bash
 .\jb                                             # interactive menu
 .\jb apply linkedin -n 10                        # apply to 10 jobs (filters from config.yaml)
+.\jb manual linkedin -n 10                       # create tailored resumes for company-site applications
 .\jb apply linkedin -t 1h -n 10                  # only jobs posted in the last hour
 .\jb apply linkedin -k "Node.js Developer" "Backend Engineer" -l "Bengaluru" -t 24h
 .\jb apply url https://boards.greenhouse.io/x/jobs/1   # any other site: pre-fills, you click submit
@@ -112,7 +113,8 @@ On Windows, use `.\jb` (it runs `jb.cmd`) wherever this README says `./jb`.
 | `score <resume>` | ATS-score any PDF or TXT resume against a job description |
 | `use-chrome [--profile]` | Copy a Chrome profile (with its logins) into the bot's browser |
 | `login <site>` | Log in once in the bot's browser (linkedin / hirist / naukri / any URL) |
-| `apply linkedin` | Full pipeline: discover, filter, tailor, Easy Apply |
+| `apply linkedin` | Discover and tailor LinkedIn jobs; submit Easy Apply jobs, or save the resume as `Apply Manually` when no Easy Apply button exists |
+| `manual linkedin` | Find offsite LinkedIn jobs, save a tailored resume PDF, and mark `Apply Manually`; you submit on the company site |
 | `apply hirist` | Hirist (beta, sequential) |
 | `apply url <URL>` | Any job page: tailor, then pre-fill the form; you review and submit |
 | `stats` / `history` | Totals, per-day chart, every job with link, status, ATS score and fit score |
@@ -233,3 +235,4 @@ Clear generated files with `./jb clean`, or start completely fresh with `./jb cl
 ## License
 
 MIT
+76483

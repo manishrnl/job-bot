@@ -130,6 +130,7 @@ def experience_gate(profile, jd):
         if low >= 2:
             minimums.append(low)
     text_without_ranges = re.sub(r"\b\d+\s*(?:-|to)\s*\d+\s*(?:years?|yrs?)\b", " ", text)
+    text_without_ranges = re.sub(r"\bup\s+to\s+\d+\s*(?:years?|yrs?)\b", " ", text_without_ranges)
 
     patterns = (
         r"\b(\d+)\s*\+\s*(?:years?|yrs?)\b",

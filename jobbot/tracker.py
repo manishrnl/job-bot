@@ -1,6 +1,7 @@
 """SQLite job history with a formatted Excel export, so applications are trackable and readable."""
 import csv
 import datetime
+import re
 import sqlite3
 
 from pathlib import Path
@@ -18,10 +19,54 @@ if "fit" not in [r[1] for r in _db.execute("PRAGMA table_info(jobs)")]:
     _db.execute("ALTER TABLE jobs ADD COLUMN fit INTEGER")
 
 # Statuses that mean "don't look at this job again". Errors/stuck are retried on the next run.
-FINAL = ("Applied", "Low-Match", "Low-Fit", "External", "Excluded", "Draft-Saved", "Draft-Local")
+FINAL = ("applied", "low_match", "low_fit", "external", "excluded", "draft_saved", "draft_local",
+         "apply_manually", "closed")
+_excel_status_cache_path = None
+_excel_status_cache_stamp = None
+_excel_status_cache = {}
+
+
+def _workbook_statuses():
+    """Read job statuses from the user's workbook, including edits not present in SQLite."""
+    global _excel_status_cache_path, _excel_status_cache_stamp, _excel_status_cache
+    path = DATA / "applications.xlsx"
+    try:
+        stamp = path.stat().st_mtime_ns
+    except OSError:
+        _excel_status_cache_path, _excel_status_cache_stamp, _excel_status_cache = path, None, {}
+        return _excel_status_cache
+    if path == _excel_status_cache_path and stamp == _excel_status_cache_stamp:
+        return _excel_status_cache
+
+    statuses = {}
+    try:
+        from openpyxl import load_workbook
+        wb = load_workbook(path, data_only=True, read_only=True)
+        ws = wb["Applications"] if "Applications" in wb.sheetnames else wb.active
+        columns = {}
+        for cell in ws[1]:
+            header = re.sub(r"\s+", " ", str(cell.value or "").strip().lower())
+            if header in {"linkedin job", "job link", "job url", "url", "link"}:
+                columns["url"] = cell.column
+            elif header in {"status", "application status"}:
+                columns["status"] = cell.column
+        if "url" in columns and "status" in columns:
+            for row in ws.iter_rows(min_row=2, values_only=True):
+                url = str(row[columns["url"] - 1] or "")
+                match = re.search(r"/jobs/view/(\d+)", url, re.I)
+                if match:
+                    status = str(row[columns["status"] - 1] or "").strip().lower()
+                    statuses[match.group(1)] = re.sub(r"[ -]+", "_", status)
+        wb.close()
+    except Exception:
+        statuses = {}
+    _excel_status_cache_path, _excel_status_cache_stamp, _excel_status_cache = path, stamp, statuses
+    return statuses
 
 
 def seen(platform, job_id, statuses=FINAL):
+    if platform == "linkedin" and _workbook_statuses().get(str(job_id)) in statuses:
+        return True
     q = f"SELECT 1 FROM jobs WHERE platform=? AND job_id=? AND status IN ({','.join('?' * len(statuses))})"
     return _db.execute(q, (platform, job_id, *statuses)).fetchone() is not None
 
@@ -33,7 +78,7 @@ def record(platform, job_id, title="", company="", url="", status="", score=None
     _db.execute(f"INSERT OR REPLACE INTO jobs ({','.join(COLS)}) VALUES ({','.join('?' * len(COLS))})",
                 [row[c] for c in COLS])
     _db.commit()
-    export_excel()
+    export_excel(row)
 
 
 def rows(limit=50, status=None):
@@ -57,8 +102,211 @@ def stats():
                 by_platform=by_platform, total_applied=by_status.get("Applied", 0))
 
 
-def export_excel():
-    """Rebuild the readable application workbook from SQLite history."""
+def _sort_rows_newest_first(ws, date_col):
+    if not date_col or ws.max_row < 3:
+        return
+
+    def date_key(value):
+        try:
+            if isinstance(value, datetime.datetime):
+                parsed = value
+            elif isinstance(value, datetime.date):
+                parsed = datetime.datetime.combine(value, datetime.time.min)
+            else:
+                parsed = datetime.datetime.fromisoformat(str(value))
+            if parsed.tzinfo:
+                parsed = parsed.astimezone(datetime.timezone.utc).replace(tzinfo=None)
+            return parsed.toordinal() * 86400 + parsed.hour * 3600 + parsed.minute * 60 + parsed.second
+        except (TypeError, ValueError):
+            return float("-inf")
+
+    order = sorted(
+        ((date_key(ws.cell(row, date_col).value), row) for row in range(2, ws.max_row + 1)),
+        key=lambda item: (item[0], -item[1]),
+        reverse=True,
+    )
+    source_rows = [source for _, source in order]
+    if source_rows == list(range(2, ws.max_row + 1)):
+        return
+
+    from copy import copy
+
+    column_count = ws.max_column
+    snapshots = {
+        row: [
+            (cell.value, copy(cell._style), copy(cell.hyperlink), copy(cell.comment))
+            for cell in ws[row][:column_count]
+        ]
+        for row in source_rows
+    }
+    dimensions = {
+        row: (ws.row_dimensions[row].height, ws.row_dimensions[row].hidden,
+              ws.row_dimensions[row].outlineLevel, ws.row_dimensions[row].collapsed)
+        for row in source_rows
+    }
+    for destination, source in zip(range(2, ws.max_row + 1), source_rows):
+        for column, (value, style, hyperlink, comment) in enumerate(snapshots[source], 1):
+            cell = ws.cell(destination, column)
+            cell.value = value
+            cell._style = style
+            cell.hyperlink = hyperlink
+            cell.comment = comment
+        height, hidden, outline_level, collapsed = dimensions[source]
+        dimension = ws.row_dimensions[destination]
+        dimension.height = height
+        dimension.hidden = hidden
+        dimension.outlineLevel = outline_level
+        dimension.collapsed = collapsed
+
+
+def _update_existing_workbook(path, record):
+    """Update one tracker row without replacing the user's workbook or manual edits."""
+    from copy import copy
+    from openpyxl import load_workbook
+    from openpyxl.styles import Font, PatternFill
+    from openpyxl.utils.cell import range_boundaries
+
+    wb = load_workbook(path)
+    ws = wb["Applications"] if "Applications" in wb.sheetnames else wb.active
+    aliases = {
+        "date": {"date", "when", "applied date"},
+        "score": {"ats score", "score"},
+        "fit": {"fit", "fit score"},
+        "title": {"job title", "title", "position"},
+        "company": {"company", "employer"},
+        "url": {"linkedin job", "job link", "job url", "url", "link"},
+        "status": {"status", "application status"},
+        "resume": {"resume pdf", "resume", "cv"},
+        "note": {"note", "notes", "reason"},
+    }
+    columns = {}
+    for cell in ws[1]:
+        header = re.sub(r"\s+", " ", str(cell.value or "").strip().lower())
+        for field, names in aliases.items():
+            if header in names:
+                columns[field] = cell.column
+                break
+
+    values = {
+        "date": datetime.datetime.fromisoformat(record["at"]),
+        "score": record["score"] if record["score"] is not None else "-",
+        "fit": record["fit"] if record["fit"] is not None else "-",
+        "title": record["title"],
+        "company": record["company"],
+        "url": record["url"] or "N/A",
+        "status": {"apply_manually": "Apply Manually"}.get(
+            str(record["status"]).lower().replace("-", "_").replace(" ", "_"),
+            str(record["status"] or "").replace("_", "-").title()),
+        "resume": record["resume"] or "N/A",
+        "note": record["note"] or "N/A",
+    }
+
+    def job_identity(job_id, url):
+        match = re.search(r"/jobs/view/(\d+)", str(url or ""), re.I)
+        if match:
+            return "linkedin:" + match.group(1)
+        if str(job_id).isdigit():
+            return "linkedin:" + str(job_id)
+        target = str(url or job_id or "").strip().rstrip("/")
+        return target.lower()
+
+    wanted = job_identity(record["job_id"], record["url"])
+    row_num = None
+    url_col = columns.get("url")
+    if url_col:
+        for index in range(2, ws.max_row + 1):
+            cell = ws.cell(index, url_col)
+            target = cell.hyperlink.target if cell.hyperlink else cell.value
+            target = re.sub(r"^microsoft-edge:", "", str(target or ""), flags=re.I)
+            if job_identity("", target) == wanted:
+                row_num = index
+                break
+
+    is_new = row_num is None
+    if is_new:
+        row_styles = ([copy(ws.cell(2, col)._style) for col in range(1, ws.max_column + 1)]
+                      if ws.max_row >= 2 else [])
+        ws.insert_rows(2)
+        row_num = 2
+        for col, style in enumerate(row_styles, 1):
+            ws.cell(row_num, col)._style = style
+    else:
+        # A manually corrected outcome must not be reverted by a later tracker write.
+        status_col = columns.get("status")
+        manual_status = str(ws.cell(row_num, status_col).value or "").strip().lower() if status_col else ""
+        preserve_status = manual_status in {"applied", "closed"}
+        fill_only = {"date", "score", "fit", "title", "company", "url", "resume", "note"}
+        for field in fill_only:
+            col = columns.get(field)
+            if not col:
+                continue
+            cell = ws.cell(row_num, col)
+            if cell.value in (None, "", "-", "N/A") and values[field] not in (None, "", "-", "N/A"):
+                cell.value = values[field]
+        if status_col and not preserve_status:
+            bot_statuses = {
+                "external", "error", "stuck", "draft-saved", "draft-local", "dry-run",
+                "low-fit", "low-match", "excluded", "apply manually",
+            }
+            if manual_status in bot_statuses or not manual_status:
+                ws.cell(row_num, status_col).value = values["status"]
+
+    for field, col in columns.items():
+        if is_new:
+            ws.cell(row_num, col).value = values[field]
+
+    if "date" in columns and (is_new or not ws.cell(row_num, columns["date"]).number_format):
+        ws.cell(row_num, columns["date"]).number_format = "ddd, mmm dd, yyyy, hh:mm"
+    if "url" in columns and is_new and record["url"]:
+        cell = ws.cell(row_num, columns["url"])
+        target = str(record["url"])
+        cell.hyperlink = f"microsoft-edge:{target}" if "linkedin.com/" in target.lower() else target
+        cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+    if "resume" in columns and record["resume"]:
+        cell = ws.cell(row_num, columns["resume"])
+        if is_new or cell.value == record["resume"]:
+            cell.hyperlink = Path(record["resume"]).resolve().as_uri()
+            cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
+
+    status_col = columns.get("status")
+    if status_col:
+        status_styles = {
+            "apply manually": ("DDEBF7", "1F4E78"),
+            "applied": ("E2F0D9", "006100"),
+            "external": ("DDEBF7", "1F4E78"),
+        }
+        style = status_styles.get(str(ws.cell(row_num, status_col).value or "").strip().lower())
+        if style and is_new:
+            fill_color, font_color = style
+            ws.cell(row_num, status_col).fill = PatternFill("solid", fgColor=fill_color)
+            ws.cell(row_num, status_col).font = Font(name="Calibri", size=11, bold=True, color=font_color)
+
+    for table in ws.tables.values():
+        start_col, start_row, end_col, end_row = range_boundaries(table.ref)
+        end_row += int(is_new)
+        table.ref = (f"{ws.cell(start_row, start_col).coordinate}:"
+                     f"{ws.cell(max(row_num, end_row), end_col).coordinate}")
+        if table.autoFilter:
+            table.autoFilter.ref = table.ref
+
+    _sort_rows_newest_first(ws, columns.get("date"))
+
+    try:
+        wb.save(path)
+    except PermissionError:
+        fallback = path.with_name("applications_updated.xlsx")
+        wb.save(fallback)
+        return fallback
+    return path
+
+
+def export_excel(record=None):
+    """Update the existing workbook in place, retaining its layout and manual edits."""
+    path = DATA / "applications.xlsx"
+    if record and path.exists():
+        return _update_existing_workbook(path, record)
+
+    """Create the initial formatted workbook from SQLite history."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
     from openpyxl.formatting.rule import FormulaRule

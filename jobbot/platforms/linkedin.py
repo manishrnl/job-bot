@@ -46,7 +46,7 @@ def ensure_login(page, force=False):
 
 # ---------- discover + cheap filters ----------
 
-def discover(profile, keywords, location, want):
+def discover(profile, keywords, location, want, manual_only=False):
     s, a = CFG["search"], CFG["apply"]
     excl_words = [w.lower() for w in s.get("exclude_title_words") or []]
     excl_cos = [c.lower() for c in s.get("exclude_companies") or []]
@@ -54,31 +54,31 @@ def discover(profile, keywords, location, want):
     ids = set()
 
     def skip(jid):
-        return jid in ids or tracker.seen(P, jid)
+        statuses = tuple(status for status in tracker.FINAL if status != "external")
+        return jid in ids or tracker.seen(P, jid, statuses=statuses)
 
     for kw in keywords:
         console.rule(f"[bold]LinkedIn: {kw} / {location}")
         batch = []
-        for job in linkedin_public.search(kw, location, want, skip=skip):
+        for job in linkedin_public.search(kw, location, want, skip=skip,
+                                          easy_apply_only=False):
             ids.add(job["id"])
-            t, c = job["title"].lower(), job["company"].lower()
-            if any(w in t for w in excl_words) or any(x in c for x in excl_cos):
+            title, company = job["title"].lower(), job["company"].lower()
+            if any(word in title for word in excl_words) or any(name in company for name in excl_cos):
                 console.print(f"[dim]  skip (excluded): {job['title']} @ {job['company']}[/]")
                 tracker.record(P, job["id"], job["title"], job["company"], job["url"], "excluded")
                 continue
             batch.append(job)
             if len(batch) >= 8:
-                yield from _detail_filter(profile, batch, min_overlap)
+                yield from _detail_filter(profile, batch, min_overlap, manual_only)
                 batch = []
-        yield from _detail_filter(profile, batch, min_overlap)
+        yield from _detail_filter(profile, batch, min_overlap, manual_only)
 
 
-def _detail_filter(profile, batch, min_overlap):
+def _detail_filter(profile, batch, min_overlap, manual_only=False):
     for job in linkedin_public.details_many(batch):
         rec = (P, job["id"], job["title"], job["company"], job["url"])
-        if job["easy_apply"] is False:
-            console.print(f"[dim]  skip (external apply): {job['title']} @ {job['company']}[/]")
-            tracker.record(*rec, "external")
+        if manual_only and job["easy_apply"] is not False:
             continue
         if len(job["jd"]) < 100:
             console.print(f"[dim]  skip (no description): {job['title']}[/]")
@@ -93,14 +93,52 @@ def _detail_filter(profile, batch, min_overlap):
 
 # ---------- AI worker (runs in a thread) ----------
 
-def prepare(profile, job):
+def prepare(profile, job, include_cover_letter=True):
     fit, reason = tailor.fit_check(profile, job["jd"], job["title"])
     job.update(fit=fit, fit_reason=reason)
     if fit < CFG["apply"].get("min_fit", 55):
         return job
     job["resume"], job["report"] = tailor.tailor(profile, job["jd"], job["title"], job["company"])
-    job["cover_letter"] = coverletter.write(profile, job["jd"], job["title"], job["company"])
+    if include_cover_letter:
+        job["cover_letter"] = coverletter.write(profile, job["jd"], job["title"], job["company"])
     return job
+
+
+def prepare_manual(profile, keywords, location, limit):
+    """Create tailored resume PDFs for offsite jobs; never open or submit applications."""
+    jobs = discover(profile, keywords, location, max(limit * 10, 100), manual_only=True)
+    ready = 0
+    for job in jobs:
+        if ready >= limit:
+            break
+        rec = (P, job["id"], job["title"], job["company"], job["url"])
+        try:
+            job = prepare(profile, job, include_cover_letter=False)
+        except Exception as exc:
+            note = str(exc).splitlines()[0][:150]
+            tracker.record(*rec, "error", note=note)
+            console.print(f"[red]  resume generation failed for {job['title']}: {note}[/]")
+            continue
+        if "resume" not in job:
+            tracker.record(*rec, "low_fit", note=job["fit_reason"], fit=job["fit"])
+            console.print(f"[yellow]  skipped {job['title']}: {job['fit_reason']}[/]")
+            continue
+        rep = job["report"]
+        if rep["score"] < CFG["apply"].get("min_match_score", 65):
+            tracker.record(*rec, "low_match", rep["score"], fit=job["fit"])
+            console.print(f"[yellow]  skipped {job['title']}: ATS score {rep['score']} below threshold[/]")
+            continue
+
+        pdf = render.save(job["resume"], render.slug(job["company"], job["title"]))
+        pdf.with_suffix(".json").write_text(
+            json.dumps({"job": {k: v for k, v in job.items() if k not in ("resume", "report")},
+                        "resume": job["resume"], "report": rep}, indent=2, ensure_ascii=False))
+        report_table(rep, pdf)
+        tracker.record(*rec, "apply_manually", rep["score"], pdf,
+                       "Offsite application; apply on the company website.", fit=job["fit"])
+        console.print(f"[green]Resume ready for manual application:[/] {pdf}")
+        ready += 1
+    return ready
 
 
 # ---------- browser: Easy Apply ----------
@@ -108,6 +146,31 @@ def prepare(profile, job):
 EASY_APPLY = ("button[aria-label*='Easy Apply' i]:visible, a[aria-label*='Easy Apply' i]:visible, "
               "button:has-text('Easy Apply'):visible, a:has-text('Easy Apply'):visible")
 STEP_BTN = re.compile(r"(continue to next step|review your application|submit application|^next$|^review$)", re.I)
+APPLICATION_LIMIT = re.compile(
+    r"\b(?:you(?:'ve| have)?\s+reached|reached|hit|exceeded)\s+(?:the\s+)?"
+    r"(?:(?:daily|today's|per.day)\s+)?(?:maximum|limit)\b"
+    r"|\b(?:maximum|limit)\b.{0,60}\bapplications?\b"
+    r"|\btoo many applications\b"
+    r"|\b(?:can't|cannot|can not)\s+(?:submit|send|apply to)\s+(?:any\s+)?"
+    r"(?:more|additional)\s+applications?\b"
+    r"|\bapplications?\s+(?:daily\s+)?(?:limit|maximum)\s+(?:reached|exceeded)\b",
+    re.I,
+)
+
+
+def _application_limit_reached(page, scope):
+    locators = [scope]
+    try:
+        locators.append(page.locator("body"))
+    except Exception:
+        pass
+    for locator in locators:
+        try:
+            if APPLICATION_LIMIT.search(locator.inner_text()):
+                return True
+        except Exception:
+            continue
+    return False
 
 
 def _click(loc):
@@ -215,6 +278,9 @@ def run_easy_apply(page, m, resume_pdf, cover_letter_pdf, dry_run, log):
     stuck, last_sig = 0, None
     resume_uploaded = cover_letter_uploaded = False
     for _ in range(15):
+        if _application_limit_reached(page, m):
+            log("  [yellow]LinkedIn Easy Apply limit reached; keeping both files for manual application[/]")
+            return "apply_manually"
         pause(0.6, 1.2)
         cover_field = formfill.has_file_field(m, "cover_letter")
         if not resume_uploaded and not formfill.has_file_field(m, "resume"):
@@ -243,6 +309,9 @@ def run_easy_apply(page, m, resume_pdf, cover_letter_pdf, dry_run, log):
                 return "dry_run"
             submit.first.click()
             pause(2, 3)
+            if _application_limit_reached(page, m):
+                log("  [yellow]LinkedIn Easy Apply limit reached; keeping both files for manual application[/]")
+                return "apply_manually"
             for _ in range(2):  # post-submit "application sent" dialog
                 _click(page.locator("button[aria-label='Dismiss']"))
                 _click(page.get_by_role("button", name=re.compile(r"^done$", re.I)))
@@ -268,8 +337,10 @@ def apply_job(pw, page, profile, job, dry_run):
     resume, rep = job["resume"], job["report"]
     pdf = render.save(resume, render.slug(job["company"], job["title"]), pw=pw)
     cover_pdf = render.save_cover_letter(job["cover_letter"], render.slug(job["company"], job["title"]), pw=pw)
-    pdf.with_suffix(".json").write_text(json.dumps({"job": {k: v for k, v in job.items() if k not in ("resume", "report", "cover_letter")},
-                                                    "resume": resume, "report": rep}, indent=2, ensure_ascii=False))
+    pdf.with_suffix(".json").write_text(json.dumps({
+        "job": {k: v for k, v in job.items() if k not in ("resume", "report", "cover_letter")},
+        "resume": resume, "report": rep, "cover_letter_pdf": str(cover_pdf),
+    }, indent=2, ensure_ascii=False))
     job["pdf"] = pdf
     job["cover_letter_pdf"] = cover_pdf
     answers.set_context(profile, job["title"], job["company"], job["jd"])
@@ -285,8 +356,21 @@ def apply_job(pw, page, profile, job, dry_run):
         body = page.locator("main").first.inner_text() if page.locator("main").count() else ""
         if re.search(r"\bapplied\b.{0,20}\bago\b|application submitted", body, re.I):
             return "applied", "applied earlier"
+        missing_page = re.search(
+            r"This page doesn['’]t exist(?:\s+Please check your URL or return to LinkedIn home\.?)?",
+            body,
+            re.I,
+        )
+        if missing_page:
+            error_message = re.sub(r"\s+", " ", missing_page.group()).strip()
+            dump(page, job["id"], "LinkedIn job page does not exist")
+            return "apply_manually", (
+                f"LinkedIn job page unavailable. Error: {error_message} "
+                f"Verify manually. Resume: {pdf}; cover letter: {cover_pdf}"
+            )
         dump(page, job["id"], "no Easy Apply button")
-        return "error", "no Easy Apply button"
+        return "apply_manually", ("No Easy Apply button; apply on the company website. "
+                                  f"Resume: {pdf}; cover letter: {cover_pdf}")
     btn.click()
     m = find_apply_scope(page)
     if m is None:  # new UI sometimes needs the direct apply URL
@@ -302,6 +386,9 @@ def apply_job(pw, page, profile, job, dry_run):
     if status == "stuck":
         dump(page, job["id"], "stuck")
         return save_application_draft(page, m, job, pdf, cover_pdf, "form could not be completed")
+    if status == "apply_manually":
+        return status, ("LinkedIn Easy Apply limit reached; apply on the company website. "
+                        f"Resume: {pdf}; cover letter: {cover_pdf}")
     return status, ""
 
 
@@ -314,7 +401,7 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
     lo, hi = a.get("delay_seconds", [20, 45])
     jobs = discover(profile, keywords, location, want=max(limit * 10, 100))
     pool = ThreadPoolExecutor(workers)
-    pending, done, next_ok = set(), 0, 0.0
+    pending, done, completed, next_ok = set(), 0, 0, 0.0
     tally = {}
 
     def refill():
@@ -328,7 +415,7 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
     t0 = time.time()
     refill()
     try:
-        while pending and done < limit:
+        while pending and completed < limit:
             finished, _ = wait(pending, return_when=FIRST_COMPLETED)
             for fut in finished:
                 pending.discard(fut)
@@ -350,7 +437,7 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
                     tracker.record(*rec, "low_match", rep["score"], fit=job["fit"])
                     tally["low_match"] = tally.get("low_match", 0) + 1
                     continue
-                if done >= limit:
+                if completed >= limit:
                     continue
                 if not dry_run and time.time() < next_ok:  # anti-spam gap, mostly already spent on AI work
                     time.sleep(next_ok - time.time())
@@ -362,14 +449,19 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
                 report_table(rep, job.get("pdf"))
                 tracker.record(*rec, status, rep["score"], job.get("pdf", ""), note, fit=job["fit"])
                 tally[status] = tally.get(status, 0) + 1
-                color = {"applied": "green", "dry_run": "cyan", "draft_saved": "yellow", "draft_local": "yellow"}.get(status, "red")
+                color = {"applied": "green", "dry_run": "cyan", "draft_saved": "yellow",
+                         "draft_local": "yellow", "apply_manually": "blue"}.get(status, "red")
                 console.print(f"  => [bold {color}]{status}[/] {note}")
                 if status in ("draft_saved", "draft_local"):
                     console.print("  [dim]Incomplete form saved; continuing with the next job.[/]")
+                if status in ("applied", "dry_run", "apply_manually"):
+                    completed += 1
                 if status in ("applied", "dry_run"):
                     done += 1
                     next_ok = time.time() + random.uniform(lo, hi)
-                    console.print(f"  [dim]{done}/{limit} done[/]")
+                    console.print(f"  [dim]{completed}/{limit} completed ({done} submitted)[/]")
+                elif status == "apply_manually":
+                    console.print(f"  [dim]{completed}/{limit} completed; resume ready for manual application[/]")
             refill()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)

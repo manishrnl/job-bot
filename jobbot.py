@@ -264,6 +264,25 @@ def cmd_apply(a):
     console.print(f"\n[bold green]Done: {n} application(s) {'simulated' if a.dry_run else 'submitted'}.[/]")
 
 
+def cmd_manual(a):
+    settings = CFG["search"]
+    keywords = a.keywords or settings.get("keywords") or []
+    location = a.location or settings.get("location", "")
+    limit = a.limit or CFG["apply"].get("max_per_run", 10)
+    if a.posted:
+        from jobbot.platforms.linkedin_public import posted_seconds
+        if not posted_seconds(a.posted):
+            raise SystemExit("--posted takes values like 30m, 1h, 6h, 24h, 3d, 1w")
+        settings["posted_within"] = a.posted
+    if not keywords:
+        raise SystemExit("No keywords. Pass --keywords or set search.keywords in config.yaml")
+    profile_data = prof.load()
+    from jobbot.platforms.linkedin import prepare_manual
+    console.print(f"Preparing up to {limit} tailored resumes for offsite applications; no applications will be submitted.")
+    count = prepare_manual(profile_data, keywords, location, limit)
+    console.print(f"\n[bold green]Done: {count} resume(s) ready for manual application.[/]")
+
+
 def cmd_history(a):
     t = Table("When", "Site", "Status", "ATS", "Fit", "Title", "Company", "Link")
     for at, plat, status, score, fit, title, company, url in tracker.rows(a.n, a.status):
@@ -331,6 +350,7 @@ def menu():
         ("8", "Pre-fill an application on any URL", "url"),
         ("9", "Application history + stats", "history"),
         ("10", "Clean old resumes / data", "clean"),
+        ("11", "Prepare resumes for offsite LinkedIn jobs", "manual"),
     ]
     for k, label, _ in opts:
         console.print(f"  [bold cyan]{k}[/]  {label}")
@@ -348,6 +368,7 @@ def menu():
         "linkedin": lambda: ["apply", "linkedin"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else []),
         "hirist": lambda: ["apply", "hirist"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else []),
         "url": lambda: ["apply", "url", Prompt.ask("Job/application URL")],
+        "manual": lambda: ["manual", "linkedin"],
         "history": lambda: ["stats"],
         "clean": lambda: ["clean"] + (["--history"] if Prompt.ask("Also delete application history?",
                                                                    choices=["y", "n"], default="n") == "y" else []),
@@ -399,6 +420,14 @@ def main(argv=None):
     s.add_argument("-t", "--posted", help="only jobs posted within: 30m, 1h, 6h, 24h, 3d, 1w (default: config)")
     s.add_argument("--dry-run", action="store_true", help="do everything except clicking Submit")
     s.set_defaults(fn=cmd_apply)
+
+    s = sub.add_parser("manual", help="prepare tailored resumes for LinkedIn company-site applications")
+    s.add_argument("platform", choices=["linkedin"])
+    s.add_argument("-k", "--keywords", nargs="+", help='e.g. -k "Java Developer" "Backend Engineer"')
+    s.add_argument("-l", "--location")
+    s.add_argument("-n", "--limit", type=int, help="maximum number of resumes to generate")
+    s.add_argument("-t", "--posted", help="only jobs posted within: 30m, 1h, 6h, 24h, 3d, 1w (default: config)")
+    s.set_defaults(fn=cmd_manual)
 
     s = sub.add_parser("history", help="show applications log (with links)")
     s.add_argument("-n", type=int, default=50)
