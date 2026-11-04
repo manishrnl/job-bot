@@ -216,8 +216,9 @@ def _update_existing_workbook(path, record):
     if url_col:
         for index in range(2, ws.max_row + 1):
             cell = ws.cell(index, url_col)
-            target = cell.hyperlink.target if cell.hyperlink else cell.value
-            target = re.sub(r"^microsoft-edge:", "", str(target or ""), flags=re.I)
+            target = cell.value
+            if not target and cell.hyperlink:
+                target = re.sub(r"^microsoft-edge:", "", cell.hyperlink.target, flags=re.I)
             if job_identity("", target) == wanted:
                 row_num = index
                 break
@@ -235,19 +236,20 @@ def _update_existing_workbook(path, record):
         status_col = columns.get("status")
         manual_status = str(ws.cell(row_num, status_col).value or "").strip().lower() if status_col else ""
         preserve_status = manual_status in {"applied", "closed"}
+        bot_statuses = {
+            "external", "error", "stuck", "draft-saved", "draft-local", "dry-run",
+            "low-fit", "low-match", "excluded", "apply manually",
+        }
         fill_only = {"date", "score", "fit", "title", "company", "url", "resume", "note"}
         for field in fill_only:
             col = columns.get(field)
             if not col:
                 continue
             cell = ws.cell(row_num, col)
-            if cell.value in (None, "", "-", "N/A") and values[field] not in (None, "", "-", "N/A"):
+            should_refresh = manual_status in bot_statuses and field in {"date", "note"}
+            if (should_refresh or cell.value in (None, "", "-", "N/A")) and values[field] not in (None, "", "-", "N/A"):
                 cell.value = values[field]
         if status_col and not preserve_status:
-            bot_statuses = {
-                "external", "error", "stuck", "draft-saved", "draft-local", "dry-run",
-                "low-fit", "low-match", "excluded", "apply manually",
-            }
             if manual_status in bot_statuses or not manual_status:
                 ws.cell(row_num, status_col).value = values["status"]
 
@@ -267,7 +269,6 @@ def _update_existing_workbook(path, record):
         if is_new or cell.value == record["resume"]:
             cell.hyperlink = Path(record["resume"]).resolve().as_uri()
             cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
-
     status_col = columns.get("status")
     if status_col:
         status_styles = {
@@ -290,6 +291,42 @@ def _update_existing_workbook(path, record):
             table.autoFilter.ref = table.ref
 
     _sort_rows_newest_first(ws, columns.get("date"))
+
+    if url_col:
+        for row in range(2, ws.max_row + 1):
+            cell = ws.cell(row, url_col)
+            target = str(cell.value or "").strip()
+            if target and target != "N/A":
+                if target.startswith("www."):
+                    target = "https://" + target
+                elif not target.lower().startswith(("https://", "http://")):
+                    target = "https://" + target
+                cell.hyperlink = f"microsoft-edge:{target}" if "linkedin.com/" in target.lower() else target
+                cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+            else:
+                cell.hyperlink = None
+
+    resume_col = columns.get("resume")
+    if resume_col:
+        for row in range(2, ws.max_row + 1):
+            cell = ws.cell(row, resume_col)
+            path_value = str(cell.value or "").strip()
+            if path_value and path_value != "N/A":
+                cell.hyperlink = Path(path_value).resolve().as_uri()
+                cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
+            else:
+                cell.hyperlink = None
+
+    note_col = columns.get("note")
+    if note_col:
+        for row in range(2, ws.max_row + 1):
+            cell = ws.cell(row, note_col)
+            cover_match = re.search(r"cover letter pdf:\s*(.+?\.pdf)(?:\s*;|$)", str(cell.value or ""), re.I)
+            if cover_match:
+                cell.hyperlink = Path(cover_match.group(1).strip()).resolve().as_uri()
+                cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+            elif cell.hyperlink:
+                cell.hyperlink.ref = cell.coordinate
 
     try:
         wb.save(path)

@@ -12,6 +12,59 @@ from jobbot import tracker
 
 
 class TestTrackerWorkbook(unittest.TestCase):
+    def test_tracker_matches_displayed_url_when_old_hyperlinks_are_stale(self):
+        headers = ["Date", "ATS score", "Fit", "Job title", "Company", "LinkedIn job", "Status",
+                   "Resume PDF", "Note"]
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "applications.xlsx"
+            resume = Path(temp) / "resume.pdf"
+            cover = Path(temp) / "cover_letter.pdf"
+            publicis_url = "https://www.linkedin.com/jobs/view/101/"
+            ditansource_url = "https://www.linkedin.com/jobs/view/202/"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Applications"
+            ws.append(headers)
+            ws.append([datetime(2026, 11, 3), 90, 80, "Publicis role", "Publicis",
+                       publicis_url, "Excluded", "N/A", "N/A"])
+            ws.append([datetime(2026, 11, 2), "-", "-", "Ditansource role", "Ditansource",
+                       ditansource_url, "Low-Fit", "N/A", "requires experience"])
+            ws["F2"].hyperlink = ditansource_url
+            ws["F3"].hyperlink = publicis_url
+            ws.add_table(Table(displayName="Table1", ref="A1:I3"))
+            wb.save(path)
+
+            record = {
+                "job_id": ditansource_url,
+                "url": ditansource_url,
+                "at": "2026-11-04T09:15:26",
+                "score": 91,
+                "fit": 60,
+                "title": "Ditansource role",
+                "company": "Ditansource",
+                "status": "apply_manually",
+                "resume": str(resume),
+                "note": f"Cover letter PDF: {cover}; job description: fetched from job page",
+            }
+            tracker._update_existing_workbook(path, record)
+
+            wb = load_workbook(path)
+            ws = wb["Applications"]
+            rows = {ws.cell(row, 4).value: row for row in range(2, ws.max_row + 1)}
+            publicis_row = rows["Publicis role"]
+            ditansource_row = rows["Ditansource role"]
+            self.assertEqual(ws.cell(publicis_row, 7).value, "Excluded")
+            self.assertEqual(ws.cell(publicis_row, 8).value, "N/A")
+            self.assertEqual(ws.cell(ditansource_row, 7).value, "Apply Manually")
+            self.assertEqual(ws.cell(ditansource_row, 8).value, str(resume))
+            self.assertIn(str(cover), ws.cell(ditansource_row, 9).value)
+            for row in (publicis_row, ditansource_row):
+                url_cell = ws.cell(row, 6)
+                self.assertIn(str(url_cell.value), url_cell.hyperlink.target)
+                self.assertEqual(url_cell.hyperlink.ref, url_cell.coordinate)
+            self.assertEqual(ws.cell(ditansource_row, 9).hyperlink.target, cover.resolve().as_uri())
+            wb.close()
+
     def test_existing_rows_sort_newest_first_without_losing_row_data(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / "applications.xlsx"
@@ -128,9 +181,11 @@ class TestTrackerWorkbook(unittest.TestCase):
             wb = load_workbook(path)
             ws = wb["Applications"]
             self.assertEqual([ws.cell(1, col).value for col in range(1, 10)], headers)
-            self.assertEqual(ws.cell(2, 7).value, "Applied")
-            self.assertEqual(ws.cell(3, 7).value, "Apply Manually")
-            self.assertEqual(ws.cell(3, 8).value, record["resume"])
+            rows_by_title = {ws.cell(row, 4).value: row for row in range(2, ws.max_row + 1)}
+            self.assertEqual(ws.cell(rows_by_title["Applied role"], 7).value, "Applied")
+            manual_row = rows_by_title["External role"]
+            self.assertEqual(ws.cell(manual_row, 7).value, "Apply Manually")
+            self.assertEqual(ws.cell(manual_row, 8).value, record["resume"])
             self.assertEqual(ws.tables["Table1"].ref, "A1:I3")
             wb.close()
 

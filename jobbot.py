@@ -4,11 +4,12 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from rich.prompt import Prompt
 from rich.table import Table
 
-from jobbot import ai, ats, render, tracker
+from jobbot import ai, ats, coverletter, render, tailor, tracker
 from jobbot import profile as prof
 from jobbot.config import CFG, OUT, PROFILE_PATH
 from jobbot.pipeline import console, report_table, tailored_resume
@@ -283,6 +284,63 @@ def cmd_manual(a):
     console.print(f"\n[bold green]Done: {count} resume(s) ready for manual application.[/]")
 
 
+def cmd_prepare(a):
+    jd_path = Path(a.jd).expanduser() if a.jd else None
+    jd = ""
+    if jd_path:
+        if not jd_path.is_file():
+            raise SystemExit(f"Job description file not found: {jd_path}")
+        jd = jd_path.read_text(encoding="utf-8").strip()
+        if not jd:
+            raise SystemExit(f"Job description file is empty: {jd_path}")
+
+    url = a.url.strip()
+    if not urlsplit(url).scheme:
+        url = "https://" + url
+    parsed_url = urlsplit(url)
+    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+        raise SystemExit("Job URL must be a valid http or https URL")
+
+    page_job = {}
+    if not jd or not a.title.strip() or not a.company.strip():
+        from jobbot import jobpage
+        try:
+            page_job = jobpage.extract(url)
+        except Exception as exc:
+            if not jd:
+                raise SystemExit(f"Could not read the job page: {exc}") from exc
+            console.print(f"[yellow]Could not read job-page details; using the provided JD: {exc}[/]")
+    jd = jd or page_job.get("jd", "")
+    if not jd:
+        raise SystemExit("No job description was available from the URL or --jd file")
+
+    title = a.title.strip() or page_job.get("title", "")
+    company = a.company.strip() or page_job.get("company", "") or (parsed_url.hostname or "").removeprefix("www.")
+    profile_data = prof.load()
+    with console.status("Tailoring resume and cover letter..."):
+        resume, report = tailor.tailor(profile_data, jd, title, company)
+        title = title or resume.get("headline") or CFG["resume"].get("target_role", "")
+        letter = coverletter.write(profile_data, jd, title, company)
+        name_hint = render.slug(company, title)
+        resume_pdf = render.save(resume, name_hint)
+        cover_pdf = render.save_cover_letter(letter, name_hint)
+        resume_pdf.with_suffix(".json").write_text(json.dumps({
+            "job": {"title": title, "company": company, "url": url,
+                    "jd_source": str(jd_path) if jd_path else "job page"},
+            "resume": resume,
+            "report": report,
+            "cover_letter": letter,
+            "cover_letter_pdf": str(cover_pdf),
+        }, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    jd_source = jd_path.name if jd_path else "fetched from job page"
+    note = f"Cover letter PDF: {cover_pdf}; job description: {jd_source}"
+    tracker.record("manual", url, title, company, url, "apply_manually",
+                   report["score"], resume_pdf, note)
+    report_table(report, resume_pdf)
+    console.print(f"\n[green]Status:[/] Apply Manually\nResume: {resume_pdf}\nCover letter: {cover_pdf}")
+
+
 def cmd_history(a):
     t = Table("When", "Site", "Status", "ATS", "Fit", "Title", "Company", "Link")
     for at, plat, status, score, fit, title, company, url in tracker.rows(a.n, a.status):
@@ -428,6 +486,13 @@ def main(argv=None):
     s.add_argument("-n", "--limit", type=int, help="maximum number of resumes to generate")
     s.add_argument("-t", "--posted", help="only jobs posted within: 30m, 1h, 6h, 24h, 3d, 1w (default: config)")
     s.set_defaults(fn=cmd_manual)
+
+    s = sub.add_parser("prepare", help="generate a tailored resume and cover letter for a manual application")
+    s.add_argument("--jd", help="optional text file with the job description (otherwise fetched from URL)")
+    s.add_argument("--url", required=True, help="job posting URL")
+    s.add_argument("--title", default="", help="job title (defaults to the tailored resume headline)")
+    s.add_argument("--company", default="", help="company name (defaults to the URL hostname)")
+    s.set_defaults(fn=cmd_prepare)
 
     s = sub.add_parser("history", help="show applications log (with links)")
     s.add_argument("-n", type=int, default=50)

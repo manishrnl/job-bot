@@ -1,14 +1,92 @@
 import tempfile
 import json
+import runpy
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
+from jobbot import jobpage
 from jobbot.platforms import linkedin, linkedin_public
 
 
 class TestLinkedInManualPreparation(unittest.TestCase):
+    def test_prepare_command_fetches_job_fields_from_url_without_jd_file(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        url = "https://jobs.example.com/careers/123"
+        extracted = {
+            "url": url, "title": "Java Engineer", "company": "Example Co",
+            "jd": "Java and Spring Boot role description from the page " * 4,
+        }
+        resume = {"headline": "Java Engineer"}
+        report = {
+            "score": 91, "keyword_score": 55, "matched": [], "missing_must": [],
+            "missing_nice": [], "quantified_pct": 100, "bullets": 0, "ai_tells": [], "gaps": [],
+        }
+
+        with tempfile.TemporaryDirectory() as temp:
+            resume_pdf = Path(temp) / "resume.pdf"
+            cover_pdf = Path(temp) / "cover_letter.pdf"
+            with mock.patch.object(jobpage, "extract", return_value=extracted) as extract, \
+                 mock.patch.object(cli["prof"], "load", return_value={"name": "Candidate"}), \
+                 mock.patch.object(cli["tailor"], "tailor", return_value=(resume, report)) as tailor_resume, \
+                 mock.patch.object(cli["coverletter"], "write", return_value="Cover letter body"), \
+                 mock.patch.object(cli["render"], "slug", return_value="example_java_engineer"), \
+                 mock.patch.object(cli["render"], "save", return_value=resume_pdf), \
+                 mock.patch.object(cli["render"], "save_cover_letter", return_value=cover_pdf), \
+                 mock.patch.object(cli["tracker"], "record") as record, \
+                 mock.patch.dict(cli["cmd_prepare"].__globals__, {"report_table": lambda *_: None}):
+                cli["cmd_prepare"](SimpleNamespace(jd=None, url=url, title="", company=""))
+
+            extract.assert_called_once_with(url)
+            tailor_resume.assert_called_once_with({"name": "Candidate"}, extracted["jd"],
+                                                  "Java Engineer", "Example Co")
+            args = record.call_args.args
+            self.assertEqual(args[2:6], ("Java Engineer", "Example Co", url, "apply_manually"))
+            self.assertEqual(Path(args[7]), resume_pdf)
+            self.assertIn(str(cover_pdf), args[8])
+            metadata = json.loads(resume_pdf.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["job"]["jd_source"], "job page")
+
+    def test_prepare_command_saves_and_tracks_manual_documents(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        resume = {"headline": "Java Engineer"}
+        report = {
+            "score": 91, "keyword_score": 55, "matched": [], "missing_must": [],
+            "missing_nice": [], "quantified_pct": 100, "bullets": 0, "ai_tells": [], "gaps": [],
+        }
+
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            jd_path = temp_path / "role.txt"
+            jd_path.write_text("Java and Spring Boot role", encoding="utf-8")
+            resume_pdf = temp_path / "resume.pdf"
+            cover_pdf = temp_path / "cover_letter.pdf"
+            with mock.patch.object(cli["prof"], "load", return_value={"name": "Candidate"}), \
+                 mock.patch.object(cli["tailor"], "tailor", return_value=(resume, report)), \
+                 mock.patch.object(cli["coverletter"], "write", return_value="Cover letter body"), \
+                 mock.patch.object(cli["render"], "slug", return_value="acme_java_engineer"), \
+                 mock.patch.object(cli["render"], "save", return_value=resume_pdf), \
+                 mock.patch.object(cli["render"], "save_cover_letter", return_value=cover_pdf), \
+                 mock.patch.object(cli["tracker"], "record") as record, \
+                 mock.patch.dict(cli["cmd_prepare"].__globals__, {"report_table": lambda *_: None}):
+                cli["cmd_prepare"](SimpleNamespace(
+                    jd=str(jd_path), url="https://jobs.example.com/123", title="", company="",
+                ))
+
+            args = record.call_args.args
+            self.assertEqual(args[:7], (
+                "manual", "https://jobs.example.com/123", "Java Engineer", "jobs.example.com",
+                "https://jobs.example.com/123", "apply_manually", 91,
+            ))
+            self.assertEqual(Path(args[7]), resume_pdf)
+            self.assertIn(str(cover_pdf), args[8])
+            metadata = json.loads(resume_pdf.with_suffix(".json").read_text(encoding="utf-8"))
+            self.assertEqual(metadata["cover_letter_pdf"], str(cover_pdf))
+
     def test_limit_response_is_manual_and_keeps_resume_and_cover_letter_paths(self):
         class Locator:
             def __init__(self):

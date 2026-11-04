@@ -91,6 +91,8 @@ On Windows, use `.\jb` (it runs `jb.cmd`) wherever this README says `./jb`.
 .\jb                                             # interactive menu
 .\jb apply linkedin -n 10                        # apply to 10 jobs (filters from config.yaml)
 .\jb manual linkedin -n 10                       # create tailored resumes for company-site applications
+.\jb prepare --url "https://www.linkedin.com/jobs/view/4483955402/" # fetch details and generate both PDFs
+.\jb prepare --jd jd.txt --url "https://www.linkedin.com/jobs/view/4483955402/" # use JD file if extraction is blocked
 .\jb apply linkedin -t 1h -n 10                  # only jobs posted in the last hour
 .\jb apply linkedin -k "Node.js Developer" "Backend Engineer" -l "Bengaluru" -t 24h
 .\jb apply url https://boards.greenhouse.io/x/jobs/1   # any other site: pre-fills, you click submit
@@ -115,6 +117,7 @@ On Windows, use `.\jb` (it runs `jb.cmd`) wherever this README says `./jb`.
 | `login <site>` | Log in once in the bot's browser (linkedin / hirist / naukri / any URL) |
 | `apply linkedin` | Discover and tailor LinkedIn jobs; submit Easy Apply jobs, or save the resume as `Apply Manually` when no Easy Apply button exists |
 | `manual linkedin` | Find offsite LinkedIn jobs, save a tailored resume PDF, and mark `Apply Manually`; you submit on the company site |
+| `prepare --url <URL> [--jd <file>]` | Fetch job details from the page (or use a supplied JD file), generate both PDFs in `output/`, and add an `Apply Manually` row to Excel |
 | `apply hirist` | Hirist (beta, sequential) |
 | `apply url <URL>` | Any job page: tailor, then pre-fill the form; you review and submit |
 | `stats` / `history` | Totals, per-day chart, every job with link, status, ATS score and fit score |

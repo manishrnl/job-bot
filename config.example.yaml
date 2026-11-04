@@ -51,16 +51,23 @@ search:
     - 1
     - 2
   exclude_companies: []
-  exclude_title_words:
-    - principal
-    - staff
-    - director
-    - architect
-    - senior
-    - lead
-    - manager
-    - vp
 
+# Matching is case-insensitive and checks job titles. Don’t add plain C: the current matching treats entries as substrings, so it could exclude unrelated titles containing the letter “c.”
+
+  exclude_title_words:
+  - principal
+  - staff
+  - director
+  - architect
+  - senior
+  - lead
+  - manager
+  - vp
+  - .Net
+  - DotNet
+  - C++
+  - C#
+  
 apply:
   max_per_run: 5
   parallel_resumes: 2
