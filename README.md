@@ -183,9 +183,13 @@ application moving. AI answers are cached in `data/answers_cache.json`; review a
 | Key | Default | Meaning |
 |---|---|---|
 | `search.keywords` | | Job titles to search |
-| `search.location` | `India` | Location filter |
+| `search.location` | `""` | Location filter; empty searches without a location restriction |
 | `search.posted_within` | `24h` | `30m`, `1h`, `6h`, `24h`, `3d`, `1w`. Fresher posts have fewer applicants |
 | `search.exclude_title_words` | | Skip titles containing these (e.g. `.net`, `java developer`) |
+| `search.min_required_experience_years` | `0` | Lowest allowed experience requirement stated in the job description |
+| `search.max_required_experience_years` | `0` | Highest allowed experience requirement; ranges like `1-3 years` are rejected when this is `2` |
+| `search.required_skills_any` | `[]` | Require at least one of these terms in the title or job description |
+| `search.exclude_skills` | `[]` | Skip a job if any term appears in its title or job description |
 | `apply.max_per_run` | `10` | Applications per run |
 | `apply.parallel_resumes` | `3` | AI workers writing resumes in parallel |
 | `apply.min_skill_overlap` | `2` | Instant skip only when fewer of your skills appear in the JD |

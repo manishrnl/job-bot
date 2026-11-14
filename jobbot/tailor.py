@@ -118,55 +118,101 @@ PROFILE (the only source of truth):
 
 
 def experience_gate(profile, jd):
-    """Reject roles with a strict 2+ year minimum for this fresher profile."""
+    """Keep only jobs whose stated experience requirement is within the configured range."""
     text = compact_jd(jd, 4000).lower()
+    settings = CFG["search"]
+    min_required_years = int(settings["min_required_experience_years"])
+    max_required_years = int(settings["max_required_experience_years"])
     if not text:
-        return 100, "freshers/0-2y"
+        return (100, "no experience requirement found") if min_required_years == 0 else (
+            0, "experience requirement not found"
+        )
 
-    minimums = []
-    ranges = list(re.finditer(r"\b(\d+)\s*(?:-|to)\s*(\d+)\s*(?:years?|yrs?)\b", text))
-    for match in ranges:
-        low = int(match.group(1))
-        if low >= 2:
-            minimums.append(low)
-    text_without_ranges = re.sub(r"\b\d+\s*(?:-|to)\s*\d+\s*(?:years?|yrs?)\b", " ", text)
-    text_without_ranges = re.sub(r"\bup\s+to\s+\d+\s*(?:years?|yrs?)\b", " ", text_without_ranges)
-
-    patterns = (
-        r"\b(\d+)\s*\+\s*(?:years?|yrs?)\b",
-        r"\b(?:minimum|min(?:imum)?\s+of|at least)\s*(\d+)\s*(?:years?|yrs?)\b",
-        r"\b(\d+)\s*(?:years?|yrs?)\s*(?:minimum|required|and above|or more|at least)\b",
-        r"\b(\d+)\s*(?:years?|yrs?)\s*(?:of\s+)?(?:work\s+|professional\s+|industry\s+)?experience\b",
-        r"\b(?:must have|requires?|requiring)\s*(?:at least\s*)?(\d+)\s*(?:years?|yrs?)\b",
+    requirements = []
+    range_pattern = re.compile(
+        r"\b(\d+(?:\.\d+)?)\s*(?:-|to|–|—)\s*(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\b"
     )
-    optional = re.compile(r"\b(preferred|desirable|nice to have|bonus|a plus)\b", re.I)
-    required = re.compile(r"\b(required|must have|minimum|at least|mandatory)\b", re.I)
-    for pattern in patterns:
-        for match in re.finditer(pattern, text_without_ranges):
-            context = text_without_ranges[max(0, match.start() - 35):match.end() + 50]
-            if optional.search(context) and not required.search(context):
-                continue
-            minimums.append(int(match.group(1)))
+    for match in range_pattern.finditer(text):
+        requirements.append((float(match.group(1)), float(match.group(2))))
+    text_without_ranges = range_pattern.sub(" ", text)
 
-    if minimums and max(minimums) >= 2:
-        years = max(minimums)
-        return 0, f"requires {years}+ years"
-    return 100, "freshers/0-2y"
+    up_to_pattern = re.compile(r"\bup\s+to\s+(\d+(?:\.\d+)?)\s*(?:years?|yrs?)\b")
+    for match in up_to_pattern.finditer(text_without_ranges):
+        requirements.append((0, float(match.group(1))))
+    text_without_ranges = up_to_pattern.sub(" ", text_without_ranges)
+
+    years_pattern = re.compile(
+        r"\b(?P<years>\d+(?:\.\d+)?)\s*(?P<plus>\+|plus)?\s*(?:years?|yrs?)\b"
+    )
+    for match in years_pattern.finditer(text_without_ranges):
+        context = text_without_ranges[max(0, match.start() - 70):match.end() + 70]
+        if not re.search(r"\b(experience|exp)\b", context):
+            continue
+        is_lower_bound = bool(
+            match.group("plus")
+            or re.search(r"\b(at least|minimum|min(?:imum)? of|or more|and above)\b", context)
+        )
+        years = float(match.group("years"))
+        requirements.append((years, float("inf") if is_lower_bound else years))
+
+    if not requirements:
+        return (100, "no experience requirement found") if min_required_years == 0 else (
+            0, "experience requirement not found"
+        )
+
+    outside_range = [
+        (low, high) for low, high in requirements
+        if low < min_required_years or high > max_required_years
+    ]
+    if outside_range:
+        low, high = outside_range[0]
+        if high == float("inf"):
+            return 0, f"requires {low:g}+ years"
+        if high > max_required_years:
+            if low == high:
+                return 0, f"requires {low:g} years"
+            return 0, f"experience range exceeds {max_required_years} years"
+        return 0, f"requires at least {low:g} years"
+    return 100, "experience requirement within configured range"
+
+
+def _contains_term(text, term):
+    term = str(term).strip().lower()
+    return bool(term and re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", text))
+
+
+def search_criteria_gate(title, jd):
+    """Apply configured role-stack and experience filters to a job's title and description."""
+    settings = CFG["search"]
+    text = f"{title}\n{compact_jd(jd, 4000)}".lower()
+
+    excluded = [str(skill) for skill in settings.get("exclude_skills") or []]
+    for skill in excluded:
+        if _contains_term(text, skill):
+            return 0, f"excluded skill: {skill}"
+
+    required = [str(skill) for skill in settings.get("required_skills_any") or []]
+    if required and not any(_contains_term(text, skill) for skill in required):
+        return 0, "missing required skills: " + " or ".join(required)
+
+    return experience_gate({}, jd)
 
 
 def fit_check(profile, jd, title=""):
     """Fast small-model screen (~5s) so we don't spend a full tailoring run on a job you can't get."""
-    gate = experience_gate(profile, jd)
+    gate = search_criteria_gate(title, jd)
     if gate[0] == 0:
         return gate
 
+    search_settings = CFG["search"]
+    required_skills = search_settings.get("required_skills_any") or []
+    excluded_skills = search_settings.get("exclude_skills") or []
     brief = {k: profile.get(k) for k in ("headline", "skills")}
     brief["experience"] = [{k: e.get(k) for k in ("title", "company", "start", "end")} for e in profile.get("experience") or []]
     prompt = f"""Rate how well this candidate fits this job, 0-100, like a recruiter screening in 10 seconds.
-Score the core stack/role overlap, not every listed tool. A backend developer can do most backend jobs:
-matching 2-3 main skills with a few missing is a GOOD fit (60-80). Missing nice-to-haves, cloud tools,
-or a year of experience barely matters. Below 40 ONLY when the primary language/stack is entirely different
-(e.g. Java/Scala/.NET/Android-only job for a Node.js/PHP developer) or it needs 2x the candidate's years.
+Score the core stack/role overlap, not every listed tool. Treat these configured required skills as the role
+criteria: {required_skills}. Do not recommend jobs requiring these excluded skills: {excluded_skills}.
+Experience requirements above the configured limit have already been filtered out.
 Return JSON: {{"fit": 0, "reason": "max 12 words"}}
 
 JOB: {title}

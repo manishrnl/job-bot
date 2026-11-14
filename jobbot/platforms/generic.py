@@ -3,7 +3,7 @@
 Reads the JD from the page, tailors the resume, pre-fills whatever form is on the page (including
 iframes), then hands over to you to review and click Submit yourself.
 """
-from .. import answers, formfill, tracker
+from .. import answers, formfill, tailor, tracker
 from ..browser import pause
 from ..pipeline import console, tailored_resume
 
@@ -18,6 +18,9 @@ def apply(pw, page, profile, url, jd_override=""):
             jd += "\n" + fr.locator("body").inner_text(timeout=2000)
         except Exception:
             pass
+    eligible, reason = tailor.search_criteria_gate(title, jd)
+    if eligible < 100:
+        raise SystemExit(f"Job does not match configured search criteria: {reason}")
     pdf, rep = tailored_resume(profile, jd, title, "", pw=pw)
     answers.set_context(profile, title, "", jd)
 

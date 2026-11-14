@@ -22,10 +22,10 @@ def _merge(base, extra):
 
 
 def load():
-    cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text()) or {}
+    cfg = yaml.safe_load((ROOT / "config.example.yaml").read_text(encoding="utf-8")) or {}
     user = ROOT / "config.yaml"
     if user.exists():
-        _merge(cfg, yaml.safe_load(user.read_text()))
+        _merge(cfg, yaml.safe_load(user.read_text(encoding="utf-8")))
     return cfg
 
 

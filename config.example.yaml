@@ -27,13 +27,6 @@ resume:
 
 search:
   keywords:
-    - "TCS Java Developer"
-    - "Infosys Java Developer"
-    - "Capgemini Java Developer"
-    - "Cognizant Java Developer"
-    - "Wipro Java Developer"
-    - "LTIMindtree Java Developer"
-    - "HCLTech Java Developer"
     - "Java Backend Developer"
     - "Java Developer"
     - "Backend Engineer"
@@ -42,14 +35,23 @@ search:
     - "Microservices Developer"
     - "Java Full Stack Developer"
     - "Java Software Engineer"
-  location: "India"
+    - "React Developer"
+    - "Java React Developer"
+  location: ""
   remote_only: false
   posted_within: 7d
   request_timeout_seconds: 15 # per LinkedIn public-search request
   request_retries: 3          # transient timeouts/network errors before skipping the request
-  experience_levels:
-    - 1
-    - 2
+  min_required_experience_years: 0
+  max_required_experience_years: 2
+  required_skills_any:
+    - "Java"
+    - "React"
+  exclude_skills:
+    - "Angular"
+    - "AngularJS"
+    - "C#"
+    - ".NET"
   exclude_companies: []
 
 # Matching is case-insensitive and checks job titles. Don’t add plain C: the current matching treats entries as substrings, so it could exclude unrelated titles containing the letter “c.”
@@ -125,4 +127,5 @@ answers:
   - match:
       - immediate joiner
       - join immediately
+      - join
     answer: "Yes"

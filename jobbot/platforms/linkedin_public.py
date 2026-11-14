@@ -80,7 +80,9 @@ def posted_seconds(spec):
 def search(keywords, location, want, skip=lambda job_id: False, easy_apply_only=True):
     """Yield LinkedIn jobs newest first, optionally limiting results to Easy Apply."""
     s = CFG["search"]
-    q = {"keywords": keywords, "location": location, "sortBy": "DD"}
+    q = {"keywords": keywords, "sortBy": "DD"}
+    if location:
+        q["location"] = location
     if easy_apply_only:
         q["f_AL"] = "true"
     secs = posted_seconds(s.get("posted_within") or (f"{s['posted_within_days']}d" if s.get("posted_within_days") else ""))
@@ -88,8 +90,6 @@ def search(keywords, location, want, skip=lambda job_id: False, easy_apply_only=
         q["f_TPR"] = f"r{secs}"
     if s.get("remote_only"):
         q["f_WT"] = "2"
-    if s.get("experience_levels"):
-        q["f_E"] = ",".join(str(x) for x in s["experience_levels"])
     seen, start, found = set(), 0, 0
     while found < want and start < 1000:
         page = _get(f"{GUEST}/seeMoreJobPostings/search?{urllib.parse.urlencode({**q, 'start': start})}")

@@ -129,15 +129,110 @@ class TestBrowser(unittest.TestCase):
 
 
 class TestExperienceGate(unittest.TestCase):
-    def test_rejects_jobs_needing_more_than_two_years_for_fresher(self):
+    def test_rejects_jobs_above_configured_experience_limit(self):
         profile = {"headline": "Java Backend Developer", "experience": [], "skills": ["Java", "Spring Boot"]}
-        jd = "We need a Java Developer with 5+ years of experience in Spring Boot and Kafka."
-        self.assertEqual(tailor.experience_gate(profile, jd), (0, "requires 5+ years"))
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+        }):
+            jd = "We need a Java Developer with 5+ years of experience in Spring Boot and Kafka."
+            self.assertEqual(tailor.experience_gate(profile, jd), (0, "requires 5+ years"))
 
-    def test_allows_fresher_jobs_up_to_two_years(self):
+    def test_allows_experience_range_within_configured_limits(self):
         profile = {"headline": "Java Backend Developer", "experience": [], "skills": ["Java", "Spring Boot"]}
-        jd = "Freshers or candidates with up to 2 years of experience in Java and Spring Boot."
-        self.assertEqual(tailor.experience_gate(profile, jd), (100, "freshers/0-2y"))
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+        }):
+            self.assertEqual(
+                tailor.experience_gate(profile, "Freshers or candidates with up to 2 years of experience."),
+                (100, "experience requirement within configured range"),
+            )
+            self.assertEqual(
+                tailor.experience_gate(profile, "Java Developer with 0-2 years of experience."),
+                (100, "experience requirement within configured range"),
+            )
+
+    def test_rejects_range_whose_upper_bound_exceeds_configured_limit(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+        }):
+            self.assertEqual(
+                tailor.experience_gate({}, "Java Developer with 2-5 years of experience."),
+                (0, "experience range exceeds 2 years"),
+            )
+            self.assertEqual(
+                tailor.experience_gate({}, "Java Developer with 1 to 3 years of experience."),
+                (0, "experience range exceeds 2 years"),
+            )
+
+    def test_detects_years_apostrophe_experience(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+        }):
+            self.assertEqual(
+                tailor.experience_gate({}, "Seeking a Java developer with 7 years' experience."),
+                (0, "requires 7 years"),
+            )
+
+    def test_rejects_three_year_experience_in_common_wordings(self):
+        examples = (
+            "3 years of relevant experience preferred",
+            "3 yrs exp",
+            "3 years of professional experience",
+            "Experience: 3 years",
+            "At least 3 years of work experience",
+            "3+ years' experience",
+        )
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+        }):
+            for jd in examples:
+                with self.subTest(jd=jd):
+                    self.assertEqual(tailor.experience_gate({}, jd)[0], 0)
+
+    def test_uses_configured_experience_limit(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 5,
+        }):
+            self.assertEqual(
+                tailor.experience_gate({}, "Requires 5 years experience with Java."),
+                (100, "experience requirement within configured range"),
+            )
+
+    def test_uses_configured_minimum_experience_limit(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 1,
+            "max_required_experience_years": 2,
+        }):
+            self.assertEqual(
+                tailor.experience_gate({}, "Requires 0-1 years of experience."),
+                (0, "requires at least 0 years"),
+            )
+            self.assertEqual(
+                tailor.experience_gate({}, "Entry-level role with no experience requirement."),
+                (0, "experience requirement not found"),
+            )
+
+    def test_search_criteria_includes_and_excludes_configured_skills(self):
+        settings = {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 2,
+            "required_skills_any": ["Java", "React"],
+            "exclude_skills": ["Angular", "C#"],
+        }
+        with mock.patch.dict(tailor.CFG["search"], settings):
+            self.assertEqual(
+                tailor.search_criteria_gate("Java Developer", "Entry-level role"),
+                (100, "no experience requirement found"),
+            )
+            self.assertEqual(tailor.search_criteria_gate("Developer", "React and Angular role"), (0, "excluded skill: Angular"))
+            self.assertEqual(tailor.search_criteria_gate("Developer", "C# backend role"), (0, "excluded skill: C#"))
+            self.assertEqual(tailor.search_criteria_gate("Python Developer", "Entry-level role")[0], 0)
 
 
 class TestRunArtifacts(unittest.TestCase):

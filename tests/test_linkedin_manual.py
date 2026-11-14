@@ -243,6 +243,13 @@ class TestLinkedInManualPreparation(unittest.TestCase):
         query = parse_qs(urlparse(get.call_args.args[0]).query)
         self.assertNotIn("f_AL", query)
 
+    def test_global_search_omits_location_and_linkedin_experience_ids(self):
+        with mock.patch.object(linkedin_public, "_get", return_value="") as get:
+            list(linkedin_public.search("Java Developer", "", 1, easy_apply_only=False))
+        query = parse_qs(urlparse(get.call_args.args[0]).query)
+        self.assertNotIn("location", query)
+        self.assertNotIn("f_E", query)
+
     def test_manual_resume_is_saved_and_marked_for_manual_application(self):
         job = {
             "id": "123", "title": "Backend Engineer", "company": "Acme",

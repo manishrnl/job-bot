@@ -83,6 +83,11 @@ def _detail_filter(profile, batch, min_overlap, manual_only=False):
         if len(job["jd"]) < 100:
             console.print(f"[dim]  skip (no description): {job['title']}[/]")
             continue
+        eligible, reason = tailor.search_criteria_gate(job["title"], job["jd"])
+        if eligible < 100:
+            console.print(f"[dim]  skip ({reason}): {job['title']} @ {job['company']}[/]")
+            tracker.record(*rec, "excluded", note=reason)
+            continue
         overlap = ats.quick_match(profile, job["jd"])
         if len(overlap) < min_overlap:
             console.print(f"[dim]  skip ({len(overlap)} skills match): {job['title']} @ {job['company']}[/]")

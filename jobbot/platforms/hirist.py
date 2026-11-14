@@ -8,7 +8,7 @@ import random
 import re
 import time
 
-from .. import answers, formfill, tracker
+from .. import answers, formfill, tailor, tracker
 from ..browser import pause
 from ..config import CFG
 from ..pipeline import console, report_table, tailored_resume
@@ -88,6 +88,11 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
             console.print(f"\n[bold]{title}[/]  [dim]{url}[/]")
             if any(w in title.lower() for w in excl):
                 console.print("  [dim]excluded by config[/]")
+                continue
+            eligible, reason = tailor.search_criteria_gate(title, jd)
+            if eligible < 100:
+                console.print(f"  [dim]excluded ({reason})[/]")
+                tracker.record(P, url, title, company, url, "excluded", note=reason)
                 continue
             if location and location.lower() not in ("india", "") and location.lower() not in jd.lower():
                 console.print(f"  [dim]location '{location}' not mentioned, skipping[/]")
