@@ -1,19 +1,57 @@
 # ✍️ Resume and AI guide
 
-## 🧠 AI backends
+## 🧠 AI backends and credentials
 
-Set the backend in `config.yaml`. API mode uses `ai.api_model` for every AI call.
+Install the project's Python dependencies first with `setup.ps1` or `setup.sh`. Then choose one AI
+backend and configure its credentials in `config.yaml` or the supported environment variables before
+running `jb init`. The profile importer uses AI.
 
-| Backend | Cost / setup | Sign-in |
+### ☁️ OpenAI-compatible API
+
+Set `ai.backend: api`. The endpoint must support OpenAI-compatible chat completions; `api_model` is
+required and is used for every AI request.
+
+```yaml
+ai:
+  backend: api
+  api_key: "YOUR_PROVIDER_API_KEY"
+  api_base: "https://api.example.com/v1"
+  api_model: "provider/model-name"
+```
+
+`ai.api_key` can alternatively come from `AI_API_KEY` or `OPENAI_API_KEY`. `api_base` defaults to
+OpenAI's API base if omitted. The key must match the service configured by `api_base`.
+
+### 🧩 CLI and local backends
+
+| Backend | Install | Authentication / settings |
 |---|---|---|
-| ☁️ **AICredits API** | Usage-based; set `ai.api_key`, `ai.api_base`, and `ai.api_model`. | Not needed |
-| 🟣 **Claude Code** | `npm install -g @anthropic-ai/claude-code` | Run `claude` and follow its login. |
-| 💎 **Gemini CLI** | `npm install -g @google/gemini-cli` | Run `gemini` and choose Google login. |
-| 🟢 **Codex CLI** | `npm install -g @openai/codex` | Run `codex login`. |
-| 🦙 **Ollama** | Install from [ollama.com](https://ollama.com/download). | Not needed |
+| 🟣 **Claude Code** | `npm install -g @anthropic-ai/claude-code` | Run `claude` to log in, or set `ANTHROPIC_API_KEY` in the environment. Configure `ai.backend: claude`, `ai.claude_model`, and `ai.claude_fast_model`. |
+| 💎 **Gemini CLI** | `npm install -g @google/gemini-cli` | Run `gemini` and complete its sign-in flow; set `ai.backend: gemini`. |
+| 🟢 **Codex CLI** | `npm install -g @openai/codex` | Run `codex login`; set `ai.backend: codex`. |
+| 🦙 **Ollama** | Install from [ollama.com](https://ollama.com/download). | Pull a local model and set `ai.backend: ollama` plus `ai.ollama_model`. |
+
+Claude Code is invoked as a CLI; this project does **not** implement Anthropic's native Messages API.
+Do not paste a native Anthropic API key into `ai.api_key` unless using an OpenAI-compatible gateway
+that accepts that key and supports the chat-completions endpoint.
+
+For PowerShell, an environment key applies to the current terminal session:
+
+```powershell
+$env:ANTHROPIC_API_KEY = "YOUR_ANTHROPIC_API_KEY"
+```
+
+Keep the key out of source files and shared terminal logs.
 
 With `ai.backend: auto`, jobbot checks for `claude`, `gemini`, `codex`, and `ollama` in that order.
 Set a specific backend to force it. API mode has no separate fast model or automatic model fallback.
+
+### 🔎 Google Jobs provider credentials
+
+SerpApi is a separate job-search provider, not an AI backend. If you use Google Jobs, get its key at
+[SerpApi API key management](https://serpapi.com/manage-api-key) and configure
+`search.google_jobs_provider: serpapi` plus `search.google_jobs_api_key` in `config.yaml`. See the
+[Google Jobs guide](./google-jobs-guide.md).
 
 ## 🔄 Job workflow
 

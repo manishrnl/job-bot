@@ -2,6 +2,7 @@ import tempfile
 import unittest
 from datetime import datetime
 from pathlib import Path
+from zipfile import ZipFile
 from unittest import mock
 
 from openpyxl import Workbook, load_workbook
@@ -92,7 +93,6 @@ class TestTrackerWorkbook(unittest.TestCase):
                              ["Newest job", "Middle job", "Old job"])
             self.assertEqual(ws["D4"].hyperlink.target,
                              "https://www.linkedin.com/jobs/view/101/")
-            self.assertTrue(ws["B4"].fill.fgColor.rgb.endswith("FF0000"))
             wb.close()
 
     def test_new_records_are_inserted_at_top(self):
@@ -187,6 +187,89 @@ class TestTrackerWorkbook(unittest.TestCase):
             self.assertEqual(ws.cell(manual_row, 7).value, "Apply Manually")
             self.assertEqual(ws.cell(manual_row, 8).value, record["resume"])
             self.assertEqual(ws.tables["Table1"].ref, "A1:I3")
+            wb.close()
+
+    def test_existing_link_targets_use_the_default_handler(self):
+        url = "https://www.linkedin.com/jobs/view/101/"
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / "applications.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.append(["Date", "Status", "LinkedIn job"])
+            ws.append([datetime(2026, 11, 3), "Apply Manually", url])
+            ws["C2"].hyperlink = f"microsoft-edge:{url}"
+            wb.save(path)
+
+            record = {
+                "job_id": "101",
+                "url": url,
+                "at": "2026-11-04T09:15:26",
+                "score": 91,
+                "fit": 60,
+                "title": "Backend role",
+                "company": "Acme",
+                "status": "apply_manually",
+                "resume": "",
+                "note": "",
+            }
+            tracker._update_existing_workbook(path, record)
+
+            wb = load_workbook(path)
+            self.assertEqual(wb.active["C2"].hyperlink.target, url)
+            wb.close()
+
+    def test_new_tracker_export_embeds_macros_without_python_styles(self):
+        row = (
+            "linkedin", "101", "Backend role", "Acme",
+            "https://www.linkedin.com/jobs/view/101/", "applied", 91, 80,
+            "", "note", "2026-11-04T09:15:26",
+        )
+        fake_db = mock.Mock()
+        fake_db.execute.return_value.fetchall.return_value = [row]
+
+        with tempfile.TemporaryDirectory() as temp, \
+             mock.patch.object(tracker, "DATA", Path(temp)), \
+             mock.patch.object(tracker, "_db", fake_db):
+            path = tracker.export_excel()
+
+            self.assertEqual(path.suffix, ".xlsm")
+            with ZipFile(path) as workbook_archive:
+                self.assertIn("xl/vbaProject.bin", workbook_archive.namelist())
+            wb = load_workbook(path, keep_vba=True)
+            ws = wb["Applications"]
+            self.assertEqual(ws["A1"].value, "Date")
+            self.assertEqual(ws["E2"].value, "Backend role")
+            self.assertEqual(ws["G2"].hyperlink.target, row[4])
+            self.assertEqual(ws["A1"].style_id, 0)
+            self.assertEqual(ws["G2"].style_id, 0)
+            self.assertEqual(len(ws.conditional_formatting), 0)
+            self.assertEqual(len(ws.tables), 0)
+            wb.close()
+
+    def test_legacy_xlsx_data_migrates_to_macro_workbook_without_edge_links(self):
+        url = "https://www.linkedin.com/jobs/view/101/"
+        with tempfile.TemporaryDirectory() as temp:
+            data = Path(temp)
+            legacy_path = data / "applications.xlsx"
+            wb = Workbook()
+            ws = wb.active
+            ws.title = "Applications"
+            ws.append(["Date", "Status", "LinkedIn job"])
+            ws.append([datetime(2026, 11, 3), "Applied", url])
+            ws["C2"].hyperlink = f"microsoft-edge:{url}"
+            wb.save(legacy_path)
+
+            with mock.patch.object(tracker, "DATA", data):
+                path = tracker.export_excel()
+
+            self.assertTrue(legacy_path.exists())
+            self.assertEqual(path.suffix, ".xlsm")
+            with ZipFile(path) as workbook_archive:
+                self.assertIn("xl/vbaProject.bin", workbook_archive.namelist())
+            wb = load_workbook(path, keep_vba=True)
+            ws = wb["Applications"]
+            self.assertEqual(ws["C2"].hyperlink.target, url)
+            self.assertEqual(ws["C2"].style_id, 0)
             wb.close()
 
 

@@ -44,7 +44,7 @@ current checkout.
 | 🔐 `config.yaml` | Personal settings, answers, and API keys. | Ignored |
 | 👤 `data/profile.json` | Imported candidate profile. | Ignored |
 | 🌐 `data/browser_profile/` | Browser session, including sign-ins. | Ignored |
-| 📈 `data/jobs.db`, `data/applications.xlsx` | Job/application history. | Ignored |
+| 📈 `data/jobs.db`, `data/applications.xlsm` | Job/application history and embedded formatting macros. | Ignored |
 | 📄 `output/` | Generated resumes, cover letters, and metadata. | Ignored |
 
 🛡️ Never share `config.yaml`, `data/profile.json`, or `data/browser_profile/`.

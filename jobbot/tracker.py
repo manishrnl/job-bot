@@ -1,4 +1,4 @@
-"""SQLite job history with a formatted Excel export, so applications are trackable and readable."""
+"""SQLite job history with a macro-enabled Excel workbook for applications."""
 import csv
 import datetime
 import re
@@ -11,6 +11,7 @@ from .config import DATA
 COLS = ["platform", "job_id", "title", "company", "url", "status", "score", "fit", "resume", "note", "at"]
 RUNS_DIR = DATA / "runs"
 RUNS_DIR.mkdir(exist_ok=True)
+TEMPLATE_PATH = Path(__file__).resolve().parent.parent / "macros" / "tracker_template.xlsm"
 _db = sqlite3.connect(DATA / "jobs.db")
 _db.execute("""CREATE TABLE IF NOT EXISTS jobs (
   platform TEXT, job_id TEXT, title TEXT, company TEXT, url TEXT, status TEXT,
@@ -29,7 +30,14 @@ _excel_status_cache = {}
 def _workbook_statuses():
     """Read job statuses from the user's workbook, including edits not present in SQLite."""
     global _excel_status_cache_path, _excel_status_cache_stamp, _excel_status_cache
-    path = DATA / "applications.xlsx"
+    candidates = (
+        DATA / "applications.xlsm",
+        DATA / "applications_formatted.xlsm",
+        DATA / "applications_updated.xlsm",
+        DATA / "applications.xlsx",
+        DATA / "applications_updated.xlsx",
+    )
+    path = next((candidate for candidate in candidates if candidate.exists()), candidates[0])
     try:
         stamp = path.stat().st_mtime_ns
     except OSError:
@@ -41,7 +49,7 @@ def _workbook_statuses():
     statuses = {}
     try:
         from openpyxl import load_workbook
-        wb = load_workbook(path, data_only=True, read_only=True)
+        wb = load_workbook(path, data_only=True, read_only=True, keep_vba=path.suffix.lower() == ".xlsm")
         ws = wb["Applications"] if "Applications" in wb.sheetnames else wb.active
         columns = {}
         for cell in ws[1]:
@@ -134,39 +142,25 @@ def _sort_rows_newest_first(ws, date_col):
     column_count = ws.max_column
     snapshots = {
         row: [
-            (cell.value, copy(cell._style), copy(cell.hyperlink), copy(cell.comment))
+            (cell.value, copy(cell.hyperlink), copy(cell.comment))
             for cell in ws[row][:column_count]
         ]
         for row in source_rows
     }
-    dimensions = {
-        row: (ws.row_dimensions[row].height, ws.row_dimensions[row].hidden,
-              ws.row_dimensions[row].outlineLevel, ws.row_dimensions[row].collapsed)
-        for row in source_rows
-    }
     for destination, source in zip(range(2, ws.max_row + 1), source_rows):
-        for column, (value, style, hyperlink, comment) in enumerate(snapshots[source], 1):
+        for column, (value, hyperlink, comment) in enumerate(snapshots[source], 1):
             cell = ws.cell(destination, column)
             cell.value = value
-            cell._style = style
             cell.hyperlink = hyperlink
             cell.comment = comment
-        height, hidden, outline_level, collapsed = dimensions[source]
-        dimension = ws.row_dimensions[destination]
-        dimension.height = height
-        dimension.hidden = hidden
-        dimension.outlineLevel = outline_level
-        dimension.collapsed = collapsed
 
 
 def _update_existing_workbook(path, record):
     """Update one tracker row without replacing the user's workbook or manual edits."""
-    from copy import copy
     from openpyxl import load_workbook
-    from openpyxl.styles import Font, PatternFill
     from openpyxl.utils.cell import range_boundaries
 
-    wb = load_workbook(path)
+    wb = load_workbook(path, keep_vba=path.suffix.lower() == ".xlsm")
     ws = wb["Applications"] if "Applications" in wb.sheetnames else wb.active
     aliases = {
         "date": {"date", "when", "applied date"},
@@ -225,12 +219,8 @@ def _update_existing_workbook(path, record):
 
     is_new = row_num is None
     if is_new:
-        row_styles = ([copy(ws.cell(2, col)._style) for col in range(1, ws.max_column + 1)]
-                      if ws.max_row >= 2 else [])
         ws.insert_rows(2)
         row_num = 2
-        for col, style in enumerate(row_styles, 1):
-            ws.cell(row_num, col)._style = style
     else:
         # A manually corrected outcome must not be reverted by a later tracker write.
         status_col = columns.get("status")
@@ -257,30 +247,14 @@ def _update_existing_workbook(path, record):
         if is_new:
             ws.cell(row_num, col).value = values[field]
 
-    if "date" in columns and (is_new or not ws.cell(row_num, columns["date"]).number_format):
-        ws.cell(row_num, columns["date"]).number_format = "ddd, mmm dd, yyyy, hh:mm"
     if "url" in columns and is_new and record["url"]:
         cell = ws.cell(row_num, columns["url"])
-        target = str(record["url"])
-        cell.hyperlink = f"microsoft-edge:{target}" if "linkedin.com/" in target.lower() else target
-        cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+        target = re.sub(r"^microsoft-edge:", "", str(record["url"]), flags=re.I)
+        cell.hyperlink = target
     if "resume" in columns and record["resume"]:
         cell = ws.cell(row_num, columns["resume"])
         if is_new or cell.value == record["resume"]:
             cell.hyperlink = Path(record["resume"]).resolve().as_uri()
-            cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
-    status_col = columns.get("status")
-    if status_col:
-        status_styles = {
-            "apply manually": ("DDEBF7", "1F4E78"),
-            "applied": ("E2F0D9", "006100"),
-            "external": ("DDEBF7", "1F4E78"),
-        }
-        style = status_styles.get(str(ws.cell(row_num, status_col).value or "").strip().lower())
-        if style and is_new:
-            fill_color, font_color = style
-            ws.cell(row_num, status_col).fill = PatternFill("solid", fgColor=fill_color)
-            ws.cell(row_num, status_col).font = Font(name="Calibri", size=11, bold=True, color=font_color)
 
     for table in ws.tables.values():
         start_col, start_row, end_col, end_row = range_boundaries(table.ref)
@@ -296,13 +270,11 @@ def _update_existing_workbook(path, record):
         for row in range(2, ws.max_row + 1):
             cell = ws.cell(row, url_col)
             target = str(cell.value or "").strip()
-            if target and target != "N/A":
-                if target.startswith("www."):
-                    target = "https://" + target
-                elif not target.lower().startswith(("https://", "http://")):
-                    target = "https://" + target
-                cell.hyperlink = f"microsoft-edge:{target}" if "linkedin.com/" in target.lower() else target
-                cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
+            if cell.hyperlink and not target.lower().startswith(("https://", "http://", "www.")):
+                target = cell.hyperlink.target or cell.hyperlink.location or target
+            target = _plain_http_url(target)
+            if target:
+                cell.hyperlink = target
             else:
                 cell.hyperlink = None
 
@@ -313,7 +285,6 @@ def _update_existing_workbook(path, record):
             path_value = str(cell.value or "").strip()
             if path_value and path_value != "N/A":
                 cell.hyperlink = Path(path_value).resolve().as_uri()
-                cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
             else:
                 cell.hyperlink = None
 
@@ -324,211 +295,120 @@ def _update_existing_workbook(path, record):
             cover_match = re.search(r"cover letter pdf:\s*(.+?\.pdf)(?:\s*;|$)", str(cell.value or ""), re.I)
             if cover_match:
                 cell.hyperlink = Path(cover_match.group(1).strip()).resolve().as_uri()
-                cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
             elif cell.hyperlink:
                 cell.hyperlink.ref = cell.coordinate
 
     try:
         wb.save(path)
     except PermissionError:
-        fallback = path.with_name("applications_updated.xlsx")
+        fallback = path.with_name("applications_updated" + path.suffix)
         wb.save(fallback)
-        return fallback
+        path = fallback
+    finally:
+        wb.close()
     return path
 
 
+def _plain_http_url(value):
+    target = re.sub(r"^microsoft-edge:", "", str(value or "").strip(), flags=re.I)
+    if not target or target.upper() == "N/A":
+        return ""
+    if target.lower().startswith("www."):
+        return "https://" + target
+    if not target.lower().startswith(("https://", "http://")):
+        return "https://" + target
+    return target
+
+
+def _new_macro_workbook(source_path=None):
+    """Load the clean workbook template and optionally copy data from a legacy workbook."""
+    from copy import copy
+    from openpyxl import load_workbook
+
+    if not TEMPLATE_PATH.is_file():
+        raise FileNotFoundError(f"Macro-enabled workbook template is missing: {TEMPLATE_PATH}")
+    workbook = load_workbook(TEMPLATE_PATH, keep_vba=True)
+    if source_path is None:
+        workbook.active.title = "Applications"
+        return workbook
+
+    source = load_workbook(source_path, data_only=False)
+    template_sheet = workbook.active
+    workbook.remove(template_sheet)
+    for source_sheet in source.worksheets:
+        target_sheet = workbook.create_sheet(source_sheet.title)
+        for row in source_sheet.iter_rows():
+            for source_cell in row:
+                target_cell = target_sheet.cell(source_cell.row, source_cell.column, source_cell.value)
+                if source_cell.hyperlink:
+                    hyperlink = source_cell.hyperlink
+                    target = hyperlink.target or hyperlink.location
+                    if target:
+                        target = re.sub(r"^microsoft-edge:", "", target, flags=re.I)
+                        target_cell.hyperlink = target
+                if source_cell.comment:
+                    target_cell.comment = copy(source_cell.comment)
+    source.close()
+    return workbook
+
+
 def export_excel(record=None):
-    """Update the existing workbook in place, retaining its layout and manual edits."""
-    path = DATA / "applications.xlsx"
-    if record and path.exists():
-        return _update_existing_workbook(path, record)
+    """Create or update the macro-enabled application workbook without Python styling."""
+    path = DATA / "applications.xlsm"
+    if path.exists():
+        if record:
+            return _update_existing_workbook(path, record)
+        return path
 
-    """Create the initial formatted workbook from SQLite history."""
-    from openpyxl import Workbook
-    from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
-    from openpyxl.formatting.rule import FormulaRule
-    from openpyxl.worksheet.table import Table, TableStyleInfo
+    legacy_paths = [
+        DATA / "applications.xlsx",
+        DATA / "applications_formatted.xlsm",
+        DATA / "applications_updated.xlsx",
+        DATA / "applications_updated.xlsm",
+    ]
+    existing_legacy = [candidate for candidate in legacy_paths if candidate.is_file()]
+    if existing_legacy:
+        source_path = max(existing_legacy, key=lambda candidate: candidate.stat().st_mtime_ns)
+        workbook = _new_macro_workbook(source_path)
+        workbook.save(path)
+        workbook.close()
+        if record:
+            return _update_existing_workbook(path, record)
+        return path
 
-    path = DATA / "applications.xlsx"
-    wb = Workbook()
+    wb = _new_macro_workbook()
     ws = wb.active
-    ws.title = "Applications"
-    band_fill = PatternFill("solid", fgColor="EAF2F8")
-    status_cell_styles = {
-        "Applied": ("E2F0D9", "006100"),
-        "Error": ("FCE4D6", "9C0006"),
-        "Stuck": ("FCE4D6", "9C0006"),
-        "Draft-Saved": ("DDEBF7", "1F4E78"),
-        "Draft-Local": ("DDEBF7", "1F4E78"),
-        "Dry-Run": ("DDEBF7", "1F4E78"),
-        "Low-Fit": ("FFF2CC", "9C6500"),
-        "Low-Match": ("FFF2CC", "9C6500"),
-        "Excluded": ("E7E6E6", "666666"),
-        "External": ("DDEBF7", "1F4E78"),
-    }
     headers = ["Date", "Status", "ATS score", "Fit", "Job title", "Company",
                "LinkedIn job", "Resume PDF", "Note"]
     ws.append(headers)
-    header_fill = PatternFill("solid", fgColor="17365D")
-    for cell in ws[1]:
-        cell.fill = header_fill
-        cell.font = Font(name="Calibri", size=11, bold=True, color="FFFFFF")
-        cell.alignment = Alignment(horizontal="center", vertical="center")
-        cell.border = Border(
-            left=Side(style="medium", color="FFFFFF") if cell.column > 1 else Side(),
-            right=Side(style="medium", color="FFFFFF"),
-            bottom=Side(style="medium", color="FFFFFF"),
-        )
-
     rows = _db.execute(f"SELECT {','.join(COLS)} FROM jobs ORDER BY at DESC").fetchall()
     for row in rows:
-        record = dict(zip(COLS, row))
-        status_label = str(record["status"] or "").replace("_", "-").title()
-        ws.append([record["at"], status_label, record["score"] or "-", record["fit"] or "-",
-                   record["title"], record["company"], record["url"] or "N/A",
-                   record["resume"] or "N/A", record["note"] or "N/A"])
-        n = ws.max_row
+        job = dict(zip(COLS, row))
+        status_label = str(job["status"] or "").replace("_", "-").title()
+        if status_label == "Apply-Manually":
+            status_label = "Apply Manually"
+        job_url = _plain_http_url(job["url"])
+        ws.append([job["at"], status_label, job["score"] if job["score"] is not None else "-",
+                   job["fit"] if job["fit"] is not None else "-", job["title"], job["company"],
+                   job_url or "N/A", job["resume"] or "N/A", job["note"] or "N/A"])
+        job_row = ws.max_row
         try:
-            from datetime import datetime
-            ws.cell(n, 1).value = datetime.fromisoformat(record["at"])
-            ws.cell(n, 1).number_format = "ddd, mmm dd, yyyy, hh:mm"
-            ws.cell(n, 1).font = Font(name="Calibri", size=11, bold=True, color="002060")
+            ws.cell(job_row, 1).value = datetime.datetime.fromisoformat(job["at"])
         except (TypeError, ValueError):
             pass
-        title_cell = ws.cell(n, 5)
-        title_cell.font = Font(name="Calibri", size=11, bold=True, color="C00000")
-        title_cell.alignment = Alignment(vertical="top", wrap_text=True)
-
-        job_cell = ws.cell(n, 7)
-        if record["url"]:
-            target = str(record["url"]).strip()
-            if target.startswith("www."):
-                target = "https://" + target
-            if not target.lower().startswith(("https://", "http://")):
-                target = "https://" + target
-            job_cell.value = target
-            link_target = f"microsoft-edge:{target}" if "linkedin.com/" in target.lower() else target
-            job_cell.hyperlink = link_target
-            job_cell.font = Font(name="Calibri", size=11, color="0563C1", underline="single")
-
-        resume_cell = ws.cell(n, 8)
-        resume_path = Path(record["resume"]) if record["resume"] else None
+        if job_url:
+            ws.cell(job_row, 7).hyperlink = job_url
+        resume_path = Path(job["resume"]) if job["resume"] else None
         if resume_path:
-            resume_cell.hyperlink = resume_path.resolve().as_uri()
-            resume_cell.font = Font(name="Calibri", size=11, color="008000", underline="single")
-
-        for col in (2, 3, 4, 6, 7, 8):
-            ws.cell(n, col).alignment = Alignment(horizontal="center", vertical="center", wrap_text=col in (7, 8))
-        ws.cell(n, 5).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        ws.cell(n, 9).alignment = Alignment(horizontal="center", vertical="center", wrap_text=True)
-        for col in range(1, 10):
-            cell = ws.cell(n, col)
-            if n % 2 == 1:
-                cell.fill = band_fill
-            cell.border = Border(
-                left=Side(style="medium", color="FFFFFF") if col > 1 else Side(),
-                right=Side(style="medium", color="FFFFFF"),
-                top=Side(style="medium", color="FFFFFF"),
-                bottom=Side(style="medium", color="FFFFFF"),
-            )
-            if cell.value in ("-", "N/A"):
-                cell.font = Font(name="Calibri", size=11, bold=True, color="002060")
-        # Apply score colors directly so they display in viewers that do not
-        # evaluate conditional formatting; the rules below cover future edits.
-        score_colors = (
-            (90, "E2F0D9", "006100"),
-            (80, "C6E0B4", "375623"),
-            (70, "FFF2CC", "9C6500"),
-            (None, "FCE4D6", "9C0006"),
-        )
-        for col in (3, 4):
-            cell = ws.cell(n, col)
-            score = cell.value
-            if isinstance(score, (int, float)):
-                if score > 90:
-                    fill_color, font_color = score_colors[0][1:]
-                elif score >= 80:
-                    fill_color, font_color = score_colors[1][1:]
-                elif score >= 70:
-                    fill_color, font_color = score_colors[2][1:]
-                else:
-                    fill_color, font_color = score_colors[3][1:]
-                cell.fill = PatternFill("solid", fgColor="FF" + fill_color)
-                cell.font = Font(name="Calibri", size=11, bold=True, color="FF" + font_color)
-        status_cell = ws.cell(n, 2)
-        if status_cell.value in status_cell_styles:
-            fill_color, font_color = status_cell_styles[status_cell.value]
-            status_cell.fill = PatternFill("solid", fgColor="FF" + fill_color)
-            status_cell.font = Font(name="Calibri", size=11, bold=True, color="FF" + font_color)
-        ws.row_dimensions[n].height = 24
-
-    last_row = ws.max_row
-    if last_row >= 2:
-        # Color ATS and fit scores using the same four score bands.
-        score_styles = [
-            (">90", "E2F0D9", "006100"),
-            ("80-90", "C6E0B4", "375623"),
-            ("70-80", "FFF2CC", "9C6500"),
-            ("<70", "FCE4D6", "9C0006"),
-        ]
-        for column in ("C", "D"):
-            score_range = f"{column}2:{column}{last_row}"
-            for band, fill_color, font_color in score_styles:
-                if band == ">90":
-                    formula = [f"AND(ISNUMBER({column}2),{column}2>90)"]
-                elif band == "80-90":
-                    formula = [f"AND(ISNUMBER({column}2),{column}2>=80,{column}2<=90)"]
-                elif band == "70-80":
-                    formula = [f"AND(ISNUMBER({column}2),{column}2>=70,{column}2<80)"]
-                else:
-                    formula = [f"AND(ISNUMBER({column}2),{column}2<70)"]
-                ws.conditional_formatting.add(
-                    score_range,
-                    FormulaRule(formula=formula,
-                                fill=PatternFill("solid", fgColor=fill_color),
-                                font=Font(color=font_color, bold=True)),
-                )
-
-        # Color by status so the state is easy to scan down the sheet.
-        status_styles = {
-            "applied": ("E2F0D9", "006100"),
-            "error": ("FCE4D6", "9C0006"),
-            "stuck": ("FCE4D6", "9C0006"),
-            "draft_saved": ("DDEBF7", "1F4E78"),
-            "draft_local": ("DDEBF7", "1F4E78"),
-            "dry_run": ("DDEBF7", "1F4E78"),
-            "low_fit": ("FFF2CC", "9C6500"),
-            "low_match": ("FFF2CC", "9C6500"),
-            "excluded": ("E7E6E6", "666666"),
-            "external": ("DDEBF7", "1F4E78"),
-        }
-        for status, (fill_color, font_color) in status_styles.items():
-            ws.conditional_formatting.add(
-                f"B2:B{last_row}",
-                FormulaRule(
-                    formula=[f'$B2="{status.replace("_", "-").title()}"'],
-                    fill=PatternFill("solid", fgColor=fill_color),
-                    font=Font(color=font_color, bold=True),
-                ),
-            )
-
-    ws.freeze_panes = "B2"
-    ws.sheet_view.showGridLines = False
-    ws.row_dimensions[1].height = 26
-    for column, width in {"A": 19, "B": 16, "C": 11, "D": 10, "E": 34,
-                          "F": 26, "G": 44, "H": 44.55, "I": 30.22}.items():
-        ws.column_dimensions[column].width = width
-    table = Table(displayName="Table1", ref=f"A1:I{ws.max_row}")
-    table.tableStyleInfo = TableStyleInfo(name="TableStyleLight2", showRowStripes=True,
-                                          showColumnStripes=False)
-    ws.add_table(table)
+            ws.cell(job_row, 8).hyperlink = resume_path.resolve().as_uri()
     try:
         wb.save(path)
     except PermissionError:
-        # Excel locks the workbook while it is open. Keep the tracker run
-        # working and provide a refreshed copy the user can open immediately.
-        path = DATA / "applications_updated.xlsx"
-        wb.save(path)
+        fallback = DATA / "applications_updated.xlsm"
+        wb.save(fallback)
+        wb.close()
+        return fallback
+    wb.close()
     return path
 
 

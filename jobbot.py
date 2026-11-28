@@ -402,7 +402,11 @@ def cmd_clean(a):
                (DATA / "debug", "debug screenshots", True),
                (DATA / "answers_cache.json", "cached form answers", True),
                (DATA / "jobs.db", "application history + stats", a.all or a.history),
-               (DATA / "applications.xlsx", "Excel application history", a.all or a.history),
+               (DATA / "applications.xlsm", "Excel application history", a.all or a.history),
+               (DATA / "applications_updated.xlsm", "updated Excel application history", a.all or a.history),
+               (DATA / "applications_formatted.xlsm", "formatted Excel application history", a.all or a.history),
+               (DATA / "applications.xlsx", "legacy Excel application history", a.all or a.history),
+               (DATA / "applications_updated.xlsx", "legacy updated Excel application history", a.all or a.history),
                (DATA / "applications.csv", "legacy CSV history", a.all or a.history),
                (PROFILE_PATH, "imported profile", a.all),
                (BROWSER_DIR, "saved browser login", a.all or a.logout)]
@@ -437,7 +441,7 @@ def cmd_stats(a):
         for day, n in s["per_day"]:
             d.add_row(day, "█" * min(n, 40) + f" {n}")
         console.print(d)
-    console.print(f"[dim]Formatted application workbook: {tracker.DATA / 'applications.xlsx'}[/]")
+    console.print(f"[dim]Macro-enabled application workbook: {tracker.DATA / 'applications.xlsm'}[/]")
 
 
 def menu():

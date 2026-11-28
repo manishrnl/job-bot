@@ -30,7 +30,7 @@ The Google workflow prepares documents and never submits applications.
 | 🏗️ `build [--role]` | Create a general resume without a job description. |
 | ✍️ `tailor --jd/--url` | Tailor a resume to a job description or job page. |
 | 📊 `score <resume>` | Score a PDF or TXT resume against a job description. |
-| 🌐 `use-chrome [--profile]` | Copy a Chrome profile for browser workflows. |
+| 🌐 `use-chrome [--profile]` | Copy a Chrome profile into jobbot's isolated browser profile. |
 | 🔐 `login <site>` | Log in to LinkedIn, Hirist, or a supplied site URL. |
 | 💼 `apply linkedin` | Discover jobs and run the LinkedIn application workflow. |
 | 🔎 `apply google` | Find Google Jobs and prepare tracked manual applications. |
