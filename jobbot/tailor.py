@@ -32,14 +32,19 @@ IMPACT:
 - Every bullet: strong past-tense verb + what you did + how (tools) + result. Lead with the result when there is a number.
 - Keep every metric from the profile. Prefer concrete scale (users, requests/sec, rows, % saved, time cut, team size).
 - 3-5 bullets for recent roles, 1-3 for older ones; 12-28 words per bullet; most relevant bullets first.
-- Summary: 2-3 sentences, no "I", states years of experience, core stack and one standout result.
-  Compute years from full-time roles' dates and round DOWN ("3+ years"); internships don't count.
+- Projects: include exactly 3 factual bullets per project: what it does, how it was built (name the tech stack),
+  and its measurable impact or other verified result. Put the tech stack in a bullet as well as the tech field.
+  Never invent an impact when the PROFILE does not provide one.
+- Summary: 2-3 sentences, no "I", core stack and one standout result. Never infer or calculate years of experience
+  from dates. Only state professional tenure when the PROFILE explicitly verifies it.
+- For a fresher/entry-level profile, say "Fresher" or "Entry-level" and describe independent work, open source,
+  internships, and personal projects as hands-on/project experience, never as years of professional experience.
 - Skills: 3-6 categories, JD-relevant first, max ~25 items total.
 - Certifications: use PROFILE.certification_details for the verified course focus and stack; put JD-relevant covered tools first.
 LENGTH BUDGET (hard limits; the PDF is A4 and must not spill a few lines onto an extra page):
 - Target: {CFG['resume'].get('pages', 'auto')} page(s) (auto = exactly ONE page under 7 years of experience, else max 2).
 - One page = at most ~430 words in total: summary <= 50 words, skills <= 5 lines,
-  12-15 experience bullets in total (most recent role 4-5, older roles 2-3), projects max 2 with 2 bullets each,
+  12-15 experience bullets in total (most recent role 4-5, older roles 2-3), projects max 2 with 3 concise bullets each,
   education 1 line per degree, certifications/achievements max 3 items on one line each.
 - Every bullet <= 2 printed lines (<= 28 words). Prefer cutting a weak bullet over shortening every bullet.
 - Leave out empty sections entirely (no heading with nothing under it).
@@ -60,6 +65,13 @@ story for THIS job, most relevant work first, nothing a hiring manager would rol
 _BOILER = re.compile(r"\n[^\n]*(about (us|the company)|who we are|benefits|perks|what we offer|equal opportunity|"
                      r"eeo|diversity|privacy notice|how to apply)[^\n]*\n.*?(?=\n[^\n]*(responsibilit|requirement|"
                      r"qualification|you will|what you|skills|experience)[^\n]*\n|\Z)", re.I | re.S)
+_EXPERIENCE_DURATION = re.compile(
+    r"\b\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)(?:\s+of)?\s+"
+    r"(?:(?:professional|full[- ]time|work)\s+)?experience\b"
+    r"|\bexperience\s+(?:of|for)\s+\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\b"
+    r"|\b\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)[’']\s+experience\b",
+    re.I,
+)
 
 
 def compact_jd(jd, limit=6000):
@@ -150,7 +162,11 @@ def experience_gate(profile, jd):
             continue
         is_lower_bound = bool(
             match.group("plus")
-            or re.search(r"\b(at least|minimum|min(?:imum)? of|or more|and above)\b", context)
+            or re.search(
+                r"\b(at least|minimum|min(?:imum)? of|or more|and above|"
+                r"(?<!no )(?<!not )more than|over|greater than)\b",
+                context,
+            )
         )
         years = float(match.group("years"))
         requirements.append((years, float("inf") if is_lower_bound else years))
@@ -279,6 +295,11 @@ def _fix_contact(resume, profile):
     resume["contact"] = {**(resume.get("contact") or {}), **{k: v for k, v in (profile.get("contact") or {}).items() if v}}
     resume["certification_links"] = [dict(link) for link in profile.get("certification_links") or []]
     _restore_project_links(resume, profile)
+    _ensure_project_bullets(resume, profile)
+    profile_text = " ".join((profile.get("headline") or "", profile.get("summary") or ""))
+    if re.search(r"\b(fresher|entry[- ]level)\b", profile_text, re.I):
+        if _EXPERIENCE_DURATION.search(resume.get("summary") or "") and profile.get("summary"):
+            resume["summary"] = profile["summary"]
     return resume
 
 
@@ -330,25 +351,74 @@ def _restore_project_links(resume, profile):
     source = [p for p in profile.get("projects") or [] if p.get("link") or p.get("links")]
     used = set()
     for project in resume.get("projects") or []:
-        name = re.sub(r"[^a-z0-9]+", " ", (project.get("name") or "").lower()).strip()
-        if not name:
-            project.pop("link", None)
-            continue
-        candidates = []
-        for i, original in enumerate(source):
-            if i in used:
-                continue
-            original_name = re.sub(r"[^a-z0-9]+", " ", (original.get("name") or "").lower()).strip()
-            if original_name:
-                candidates.append((SequenceMatcher(None, name, original_name).ratio(), i))
-        candidates.sort(reverse=True)
-        if candidates and candidates[0][0] >= 0.82 and (
-            len(candidates) == 1 or candidates[0][0] - candidates[1][0] >= 0.12
-        ):
-            _, idx = candidates[0]
-            original = source[idx]
+        idx, original = _match_source_project(project, source, used)
+        if original:
             project["link"] = original.get("link", "")
             project["links"] = [dict(link) for link in original.get("links") or []]
             used.add(idx)
         else:
             project.pop("link", None)
+
+
+def _match_source_project(project, sources, used):
+    name = re.sub(r"[^a-z0-9]+", " ", (project.get("name") or "").lower()).strip()
+    if not name:
+        return None, None
+    candidates = []
+    for i, original in enumerate(sources):
+        if i in used:
+            continue
+        original_name = re.sub(r"[^a-z0-9]+", " ", (original.get("name") or "").lower()).strip()
+        if original_name:
+            candidates.append((SequenceMatcher(None, name, original_name).ratio(), i))
+    candidates.sort(reverse=True)
+    if not candidates or candidates[0][0] < 0.82 or (
+        len(candidates) > 1 and candidates[0][0] - candidates[1][0] < 0.12
+    ):
+        return None, None
+    idx = candidates[0][1]
+    return idx, sources[idx]
+
+
+def _ensure_project_bullets(resume, profile):
+    """Fill omitted project bullets from verified source facts, without inventing results."""
+    sources = profile.get("projects") or []
+    used = set()
+    for project in resume.get("projects") or []:
+        idx, original = _match_source_project(project, sources, used)
+        if not original:
+            continue
+        used.add(idx)
+        details = [str(detail).strip() for detail in original.get("details") or [] if str(detail).strip()]
+        tech = [str(item).strip() for item in original.get("tech") or [] if str(item).strip()]
+        if len(project.get("bullets") or []) >= 3 or not details or not tech:
+            continue
+
+        purpose = details[0]
+        tech_source_detail = max(
+            enumerate(details),
+            key=lambda pair: (sum(item.lower() in pair[1].lower() for item in tech), -pair[0]),
+        )[1]
+        tech_detail = tech_source_detail
+        if not any(item.lower() in tech_detail.lower() for item in tech):
+            tech_detail = f"Implemented the project using {', '.join(tech)}."
+        elif not all(item.lower() in tech_detail.lower() for item in tech):
+            tech_detail = f"{tech_detail.rstrip(' .;')}. Tech stack: {', '.join(tech)}."
+
+        impact_candidates = [detail for detail in details if detail not in (purpose, tech_source_detail)]
+        if not impact_candidates:
+            impact_candidates = [detail for detail in details if detail != purpose]
+        if not impact_candidates:
+            continue
+        impact = max(
+            enumerate(impact_candidates),
+            key=lambda pair: (
+                bool(re.search(r"\d|%", pair[1]))
+                + bool(re.search(r"\b(reduc\w*|improv\w*|increas\w*|automat\w*|sav\w*|process\w*)\b", pair[1], re.I)),
+                -pair[0],
+            ),
+        )[1]
+        impact = re.sub(r"^Improving\b", "Improved", impact, flags=re.I)
+        impact = re.sub(r"^Reducing\b", "Reduced", impact, flags=re.I)
+        impact = re.sub(r"^Increasing\b", "Increased", impact, flags=re.I)
+        project["bullets"] = [purpose, tech_detail, impact]

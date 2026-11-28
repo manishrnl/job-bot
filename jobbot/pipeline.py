@@ -30,7 +30,7 @@ def report_table(rep, pdf=None):
 def tailored_resume(profile, jd, title="", company="", pw=None, quiet=False):
     with console.status(f"Tailoring resume for {title or 'job'} {('@ ' + company) if company else ''}..."):
         resume, rep = tailor.tailor(profile, jd, title, company)
-        pdf = render.save(resume, render.slug(company, title), pw=pw)
+        pdf = render.save(resume, company or title, pw=pw)
         pdf.with_suffix(".json").write_text(json.dumps({"resume": resume, "report": rep}, indent=2, ensure_ascii=False))
     if not quiet:
         report_table(rep, pdf)

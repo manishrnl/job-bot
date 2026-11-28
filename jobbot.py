@@ -231,16 +231,61 @@ def cmd_use_chrome(a):
 
 def cmd_apply(a):
     p = prof.load()
-    from jobbot.browser import session
     s = CFG["search"]
     keywords = a.keywords or s.get("keywords") or []
     location = a.location or s.get("location", "")
     limit = a.limit or CFG["apply"].get("max_per_run", 10)
-    if a.posted:
+    posted = a.posted
+    google_positional_keywords = []
+    if a.platform == "google":
+        for term in a.urls:
+            if term.lower().startswith("time-"):
+                if posted:
+                    raise SystemExit("Specify Google posted time once, either as -t or time-<duration>")
+                posted = term[5:]
+            else:
+                google_positional_keywords.append(term)
+        if posted:
+            posted = str(posted).strip().lower()
+            if posted.startswith("time-"):
+                posted = posted[5:]
+            if posted.endswith("min"):
+                posted = posted[:-3] + "m"
+            if posted == "60m":
+                posted = "1h"
+    if posted:
         from jobbot.platforms.linkedin_public import posted_seconds
-        if not posted_seconds(a.posted):
+        if not posted_seconds(posted):
             raise SystemExit("--posted takes values like 30m, 1h, 6h, 24h, 3d, 1w")
-        CFG["search"]["posted_within"] = a.posted
+        if a.platform != "google":
+            CFG["search"]["posted_within"] = posted
+    if a.platform == "google":
+        if posted and posted not in {"1h", "24h", "1w"}:
+            raise SystemExit("Google Jobs supports approximate posted-time filters: 1h/60min, 24h, or 1w")
+        from jobbot.platforms import google_jobs
+        query_terms = list(a.keywords or []) + google_positional_keywords
+        if query_terms:
+            keywords = [
+                part.strip()
+                for term in query_terms
+                for part in str(term).split(",")
+                if part.strip()
+            ]
+        else:
+            keywords = google_jobs.profile_search_keywords(p, s.get("keywords") or [])
+        contact = p.get("contact") or {}
+        location = a.location or s.get("location") or contact.get("location", "")
+        if not keywords:
+            raise SystemExit("No search roles found. Add a profile headline, experience title, or search.keywords in config.yaml")
+        console.print(f"AI: [bold]{ai.backend()}[/] | Google Jobs | limit {limit} | "
+                      f"{'[cyan]DRY RUN (discovery only)[/]' if a.dry_run else '[bold]MANUAL APPLICATION PREP[/]'}")
+        console.print(f"Search: {', '.join(keywords)} | location: {location or 'anywhere'}"
+                      + (f" | posted: {posted}" if posted else ""))
+        count = google_jobs.apply(p, keywords, location, limit, dry_run=a.dry_run, posted=posted)
+        result = "listed" if a.dry_run else "prepared for manual application"
+        console.print(f"\n[bold green]Done: {count} Google job(s) {result}.[/]")
+        return
+
     root = Path(__file__).resolve().parent
     if not a.dry_run and (root / "config.yaml").read_text() == (root / "config.example.yaml").read_text():
         raise SystemExit("config.yaml still has the placeholder answers (CTC, notice period...). Run ./jb complete first.")
@@ -248,6 +293,7 @@ def cmd_apply(a):
     if blank and not a.dry_run:
         raise SystemExit(f"Fill these in config.yaml > answers before a live run: {', '.join(blank)}")
     console.print(f"AI: [bold]{ai.backend()}[/] | limit {limit} | {'[cyan]DRY RUN[/]' if a.dry_run else '[bold red]LIVE[/]'}")
+    from jobbot.browser import session
     with session() as (pw, ctx, page):
         if a.platform == "url":
             from jobbot.platforms import generic
@@ -322,7 +368,7 @@ def cmd_prepare(a):
         title = title or resume.get("headline") or CFG["resume"].get("target_role", "")
         letter = coverletter.write(profile_data, jd, title, company)
         name_hint = render.slug(company, title)
-        resume_pdf = render.save(resume, name_hint)
+        resume_pdf = render.save(resume, company or title)
         cover_pdf = render.save_cover_letter(letter, name_hint)
         resume_pdf.with_suffix(".json").write_text(json.dumps({
             "job": {"title": title, "company": company, "url": url,
@@ -469,8 +515,8 @@ def main(argv=None):
     s.add_argument("site")
     s.set_defaults(fn=cmd_login)
 
-    s = sub.add_parser("apply", help="auto apply: linkedin | hirist | url <URL...>")
-    s.add_argument("platform", choices=["linkedin", "hirist", "url"])
+    s = sub.add_parser("apply", help="apply: linkedin | hirist | google | url <URL...>")
+    s.add_argument("platform", choices=["linkedin", "hirist", "google", "url"])
     s.add_argument("urls", nargs="*", help="for `apply url`")
     s.add_argument("-k", "--keywords", nargs="+", help='e.g. -k "Python Developer" "Backend Engineer"')
     s.add_argument("-l", "--location")

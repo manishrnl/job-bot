@@ -16,7 +16,7 @@ contact:
   email: ""
   phone: ""
   location: ""              # e.g. "Bengaluru, India"
-  links: []                 # e.g. ["linkedin.com/in/you", "github.com/you"]
+  links: []                 # e.g. ["linkedin.com/in/you", "github.com/you"], Don't start with "https://www."
 
 resume:
   target_role: "Backend Engineer"  # default role for `jobbot build`
@@ -38,12 +38,14 @@ search:
     - "React Developer"
     - "Java React Developer"
   location: ""
+  google_jobs_provider: direct # direct (public page) | serpapi (structured Google Jobs results API)
+  google_jobs_api_key: ""      # optional SerpApi key; only search terms/location are sent
   remote_only: false
-  posted_within: 7d
-  request_timeout_seconds: 15 # per LinkedIn public-search request
+  posted_within: 2d    # 2d means - to search jobs that has been posted within 2 days
+  request_timeout_seconds: 20 # per LinkedIn public-search request
   request_retries: 3          # transient timeouts/network errors before skipping the request
   min_required_experience_years: 0
-  max_required_experience_years: 2
+  max_required_experience_years: 1
   required_skills_any:
     - "Java"
     - "React"
@@ -68,6 +70,7 @@ search:
   - .Net
   - DotNet
   - C++
+  # Don’t add plain "C" : the current matching treats entries as substrings, so it could exclude unrelated titles containing the letter “c.”
   - C#
   
 apply:

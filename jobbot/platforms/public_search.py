@@ -10,9 +10,13 @@ Each yielded item is a dict shaped like:
 """
 
 import html
+import json
 import re
+import time
 import urllib.parse
 import urllib.request
+from html.parser import HTMLParser
+from urllib.parse import urljoin, urlsplit
 
 from .linkedin_public import search as linkedin_search
 
@@ -48,6 +52,321 @@ def _clean_text(s):
     s = html.unescape(re.sub(r"<[^>]+>", " ", s or ""))
     s = re.sub(r"\s+", " ", s)
     return s.strip()
+
+
+def _google_external_url(href):
+    href = html.unescape((href or "").strip())
+    if not href:
+        return ""
+    href = urljoin("https://www.google.com", href)
+    parsed = urlsplit(href)
+    host = (parsed.hostname or "").lower()
+    if host == "google.com" or host.endswith(".google.com"):
+        if parsed.path in {"/url", "/aclk"}:
+            params = urllib.parse.parse_qs(parsed.query)
+            for key in ("q", "url", "adurl"):
+                targets = params.get(key) or []
+                if targets:
+                    return _google_external_url(targets[0])
+        return ""
+    if parsed.scheme not in {"http", "https"} or not parsed.hostname:
+        return ""
+    return href.split("#", 1)[0]
+
+
+class _GoogleJobsParser(HTMLParser):
+    """Extract public Google Jobs cards and their external application links."""
+
+    FIELDS = {
+        "title": {"BjJfJf", "tNxQIb"},
+        "company": {"vNEEBe", "a3jPc"},
+        "location": {"Qk80Jf", "FqK3wc"},
+    }
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.cards = []
+        self.card = None
+        self.card_depth = 0
+        self.depth = 0
+        self.capture = None
+
+    def handle_starttag(self, tag, attrs):
+        self.depth += 1
+        attrs = dict(attrs)
+        classes = set((attrs.get("class") or "").split())
+        if self.card is None and tag in {"div", "li"} and "EimVGf" in classes:
+            self.card = {
+                "id": attrs.get("data-job-id") or attrs.get("data-id") or "",
+                "title": "",
+                "company": "",
+                "location": "",
+                "links": [],
+            }
+            self.card_depth = self.depth
+
+        if self.card is None:
+            return
+        if not self.card["id"]:
+            self.card["id"] = attrs.get("data-job-id") or attrs.get("data-id") or ""
+        if tag == "a" and attrs.get("href"):
+            self.card["links"].append(attrs["href"])
+        for field, field_classes in self.FIELDS.items():
+            if not self.card[field] and classes.intersection(field_classes):
+                self.capture = (field, self.depth, [])
+                break
+
+    def handle_data(self, data):
+        if self.capture:
+            self.capture[2].append(data)
+
+    def handle_endtag(self, tag):
+        if self.capture and self.capture[1] == self.depth:
+            field, _, parts = self.capture
+            self.card[field] = re.sub(r"\s+", " ", " ".join(parts)).strip()
+            self.capture = None
+        if self.card is not None and self.card_depth == self.depth:
+            self.cards.append(self.card)
+            self.card = None
+            self.card_depth = 0
+            self.capture = None
+        self.depth = max(0, self.depth - 1)
+
+
+GOOGLE_POSTED_FILTERS = {"1h": "qdr:h", "24h": "qdr:d", "1w": "qdr:w"}
+
+
+def _google_challenge_page(page):
+    page = (page or "").lower()
+    return any(marker in page for marker in ("unusual traffic", "/sorry/", "recaptcha"))
+
+
+def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id: False,
+                           on_status=None, on_query=None):
+    """Search Google Jobs through SerpApi's documented JSON API."""
+    if not api_key:
+        raise ValueError("Set search.google_jobs_api_key to use the SerpApi provider.")
+    if isinstance(keywords, str):
+        keywords = [keywords]
+
+    def report(message):
+        if on_status:
+            on_status(message)
+
+    seen = set()
+    count = 0
+    for keyword in keywords:
+        query = " ".join(part for part in (keyword, "jobs") if part).strip()
+        search_params = {
+            "engine": "google_jobs",
+            "q": query,
+            "api_key": api_key,
+            "hl": "en",
+        }
+        if location:
+            search_params["location"] = location
+        if on_query:
+            display_url = "https://www.google.com/search?" + urllib.parse.urlencode({
+                "q": " ".join(part for part in (query, location) if part),
+                "udm": "8",
+                "hl": "en",
+            })
+            on_query(display_url)
+
+        request = urllib.request.Request(
+            "https://serpapi.com/search.json?" + urllib.parse.urlencode(search_params),
+            headers={"Accept": "application/json"},
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                data = json.loads(response.read().decode("utf-8", "replace"))
+        except (OSError, json.JSONDecodeError) as exc:
+            detail = str(exc).replace(api_key, "[redacted]").splitlines()[0][:180]
+            report(f"Google Jobs provider request failed: {detail}")
+            return
+        if not isinstance(data, dict):
+            report("Google Jobs provider returned an invalid response.")
+            return
+        if data.get("error"):
+            report("Google Jobs provider returned an error; check provider credentials and quota.")
+            return
+
+        for result in data.get("jobs_results") or []:
+            if not isinstance(result, dict):
+                continue
+            links = result.get("apply_options") or []
+            external_url = next(
+                (_google_external_url(option.get("link")) for option in links
+                 if isinstance(option, dict) and option.get("link")
+                 and _google_external_url(option["link"])),
+                "",
+            )
+            if not external_url:
+                continue
+            job_id = str(result.get("job_id") or external_url)
+            if job_id in seen:
+                continue
+            seen.add(job_id)
+            if skip(job_id):
+                continue
+            count += 1
+            yield {
+                "id": job_id,
+                "title": result.get("title") or "",
+                "company": result.get("company_name") or "",
+                "location": result.get("location") or location,
+                "url": external_url,
+                "jd": result.get("description") or "",
+            }
+            if count >= want:
+                return
+
+    if not count:
+        report("Google Jobs provider returned no new listings with external application links.")
+
+
+class _GoogleRenderer:
+    """Render public Jobs pages with a temporary browser when raw HTML has no cards."""
+
+    def __init__(self):
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError, sync_playwright
+
+        self._timeout_error = PlaywrightTimeoutError
+        self._playwright = sync_playwright().start()
+        try:
+            try:
+                self._browser = self._playwright.chromium.launch(channel="chrome", headless=True)
+            except Exception:
+                self._browser = self._playwright.chromium.launch(headless=True)
+            self._page = self._browser.new_page()
+        except Exception:
+            self._playwright.stop()
+            raise
+
+    def get(self, url):
+        self._page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        try:
+            self._page.wait_for_selector("div.EimVGf", timeout=8000)
+        except self._timeout_error:
+            pass
+        return self._page.content()
+
+    def close(self):
+        try:
+            self._browser.close()
+        finally:
+            self._playwright.stop()
+
+
+def google_search(keywords, location, want, skip=lambda job_id: False, posted=None,
+                  on_status=None, on_query=None):
+    """Search Google's public Jobs panel and yield normalized external job links.
+
+    Google may rate-limit or change its public HTML; this uses ordinary low-volume
+    requests and does not attempt to bypass access controls or bot challenges.
+    """
+    if isinstance(keywords, str):
+        keywords = [keywords]
+    seen = set()
+    count = 0
+    renderer = None
+    card_count = 0
+    linked_card_count = 0
+    skipped_count = 0
+
+    def report(message):
+        if on_status:
+            on_status(message)
+
+    try:
+        for keyword in keywords:
+            if count >= want:
+                return
+            query = " ".join(part for part in (keyword, "jobs", location) if part).strip()
+            params = {"q": query, "udm": "8", "hl": "en", "num": "10"}
+            if posted:
+                try:
+                    params["tbs"] = GOOGLE_POSTED_FILTERS[str(posted).lower()]
+                except KeyError as exc:
+                    choices = ", ".join(GOOGLE_POSTED_FILTERS)
+                    raise ValueError(f"Google Jobs supports posted-time filters: {choices}") from exc
+            url = "https://www.google.com/search?" + urllib.parse.urlencode(params)
+            if on_query:
+                on_query(url)
+            try:
+                page = _get(url, tries=1)
+            except Exception as exc:
+                report(f"Google request failed ({type(exc).__name__}); stopped.")
+                return
+            if _google_challenge_page(page):
+                report(
+                    "Google returned an automated-traffic challenge to this HTTP request. "
+                    "It may not appear in your normal browser because the request context differs. "
+                    "Stopped without retrying or bypassing the challenge. For structured results, "
+                    "configure the optional SerpApi Google Jobs provider."
+                )
+                return
+            parser = _GoogleJobsParser()
+            parser.feed(page)
+            has_external_links = any(
+                card["title"] and any(_google_external_url(link) for link in card["links"])
+                for card in parser.cards
+            )
+            if not parser.cards or not has_external_links:
+                try:
+                    if renderer is None:
+                        renderer = _GoogleRenderer()
+                    page = renderer.get(url)
+                except Exception as exc:
+                    report(f"Google page rendering failed ({type(exc).__name__}); stopped.")
+                    return
+                if _google_challenge_page(page):
+                    report(
+                        "Google returned an automated-traffic challenge to this browser request. "
+                        "Stopped without retrying or bypassing the challenge."
+                    )
+                    return
+                parser = _GoogleJobsParser()
+                parser.feed(page)
+            card_count += len(parser.cards)
+            for card in parser.cards:
+                title = card["title"]
+                external_url = next((_google_external_url(link) for link in card["links"]
+                                     if _google_external_url(link)), "")
+                job_id = card["id"] or external_url
+                if not title or not external_url or job_id in seen:
+                    continue
+                seen.add(job_id)
+                linked_card_count += 1
+                if skip(job_id):
+                    skipped_count += 1
+                    continue
+                count += 1
+                yield {
+                    "id": job_id,
+                    "title": title,
+                    "company": card["company"],
+                    "location": card["location"],
+                    "url": external_url,
+                }
+                if count >= want:
+                    return
+            time.sleep(1)
+        if not count:
+            if not card_count:
+                report("No job cards appeared in the HTTP or rendered results.")
+            elif not linked_card_count:
+                report("Google job cards appeared, but no external application links were extractable.")
+            elif skipped_count == linked_card_count:
+                report("All matching Google listings were already processed.")
+            else:
+                report("Google returned no new parseable job listings.")
+    finally:
+        if renderer is not None:
+            try:
+                renderer.close()
+            except Exception:
+                pass
 
 
 def hirist_search(keywords, location, want, skip=lambda job_id: False):
@@ -120,6 +439,9 @@ def search(source, keywords, location, want, skip=lambda job_id: False):
         return
     if source == "hirist":
         yield from hirist_search(keywords, location, want, skip)
+        return
+    if source == "google":
+        yield from google_search(keywords, location, want, skip)
         return
     if source in {"tcs", "infosys", "wipro", "capgemini", "cognizant", "ltimindtree", "hcltech"}:
         yield from company_search(source, keywords, location, want, skip)

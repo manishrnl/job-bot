@@ -134,7 +134,7 @@ def prepare_manual(profile, keywords, location, limit):
             console.print(f"[yellow]  skipped {job['title']}: ATS score {rep['score']} below threshold[/]")
             continue
 
-        pdf = render.save(job["resume"], render.slug(job["company"], job["title"]))
+        pdf = render.save(job["resume"], job["company"] or job["title"])
         pdf.with_suffix(".json").write_text(
             json.dumps({"job": {k: v for k, v in job.items() if k not in ("resume", "report")},
                         "resume": job["resume"], "report": rep}, indent=2, ensure_ascii=False))
@@ -340,8 +340,9 @@ def run_easy_apply(page, m, resume_pdf, cover_letter_pdf, dry_run, log):
 
 def apply_job(pw, page, profile, job, dry_run):
     resume, rep = job["resume"], job["report"]
-    pdf = render.save(resume, render.slug(job["company"], job["title"]), pw=pw)
-    cover_pdf = render.save_cover_letter(job["cover_letter"], render.slug(job["company"], job["title"]), pw=pw)
+    name_hint = render.slug(job["company"], job["title"])
+    pdf = render.save(resume, job["company"] or job["title"], pw=pw)
+    cover_pdf = render.save_cover_letter(job["cover_letter"], name_hint, pw=pw)
     pdf.with_suffix(".json").write_text(json.dumps({
         "job": {k: v for k, v in job.items() if k not in ("resume", "report", "cover_letter")},
         "resume": resume, "report": rep, "cover_letter_pdf": str(cover_pdf),

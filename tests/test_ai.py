@@ -138,6 +138,33 @@ class TestExperienceGate(unittest.TestCase):
             jd = "We need a Java Developer with 5+ years of experience in Spring Boot and Kafka."
             self.assertEqual(tailor.experience_gate(profile, jd), (0, "requires 5+ years"))
 
+    def test_fresher_limit_rejects_requirements_over_one_year(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+        }):
+            for jd in ("2+ years of experience", "1-3 years of experience",
+                       "more than 1 year of experience", "over 1 year experience"):
+                with self.subTest(jd=jd):
+                    self.assertEqual(tailor.experience_gate({}, jd)[0], 0)
+            self.assertEqual(
+                tailor.experience_gate({}, "Freshers or candidates with up to 1 year of experience.")[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.experience_gate({}, "No more than 1 year of experience required.")[0],
+                100,
+            )
+
+    def test_fresher_summary_does_not_keep_ai_generated_years_claim(self):
+        profile = {
+            "headline": "Java Backend Developer (Fresher)",
+            "summary": "Java Backend Developer (Fresher) with hands-on project experience.",
+        }
+        resume = {"summary": "Java developer with 3+ years of experience building APIs."}
+
+        self.assertEqual(tailor._fix_contact(resume, profile)["summary"], profile["summary"])
+
     def test_allows_experience_range_within_configured_limits(self):
         profile = {"headline": "Java Backend Developer", "experience": [], "skills": ["Java", "Spring Boot"]}
         with mock.patch.dict(tailor.CFG["search"], {
@@ -235,20 +262,55 @@ class TestExperienceGate(unittest.TestCase):
             self.assertEqual(tailor.search_criteria_gate("Python Developer", "Entry-level role")[0], 0)
 
 
+class TestProjectDescriptions(unittest.TestCase):
+    def test_fills_missing_project_bullets_with_purpose_stack_and_impact(self):
+        profile = {
+            "projects": [{
+                "name": "Booking App",
+                "tech": ["Spring Boot", "PostgreSQL"],
+                "details": [
+                    "Built a booking app for short-term stays.",
+                    "Created REST APIs using Spring Boot and PostgreSQL.",
+                    "Improving connection lookup speed by 40%.",
+                ],
+            }]
+        }
+        resume = {"projects": [{"name": "Booking App", "tech": ["Spring Boot", "PostgreSQL"], "bullets": []}]}
+
+        tailor._ensure_project_bullets(resume, profile)
+
+        bullets = resume["projects"][0]["bullets"]
+        self.assertEqual(len(bullets), 3)
+        self.assertIn("booking app", bullets[0].lower())
+        self.assertIn("Spring Boot", bullets[1])
+        self.assertIn("PostgreSQL", bullets[1])
+        self.assertTrue(bullets[2].startswith("Improved"))
+        self.assertIn("40%", bullets[2])
+
+
 class TestRunArtifacts(unittest.TestCase):
-    def test_render_save_creates_timestamped_run_directory(self):
+    def test_render_save_uses_short_company_timestamp_names(self):
         resume = {"name": "Manish Kumar", "experience": []}
 
         def fake_pdf(_pw, _resume, path):
             path.write_bytes(b"fake pdf")
             return "<html>ok</html>"
 
-        with mock.patch.object(render, "_pdf", side_effect=fake_pdf), \
-             mock.patch.object(render.ats, "resume_text", return_value="resume text"):
-            pdf_path = render.save(resume, "master", pw=mock.Mock())
-        self.assertTrue(pdf_path.exists())
-        self.assertIn("Manish_master_", pdf_path.name)
-        self.assertEqual(pdf_path.parent, render.OUT)
+        with tempfile.TemporaryDirectory() as temp:
+            with mock.patch.object(render, "OUT", Path(temp)), \
+                 mock.patch.object(render, "_pdf", side_effect=fake_pdf), \
+                 mock.patch.object(render.ats, "resume_text", return_value="resume text"):
+                pdf_path = render.save(resume, "Example Very Long Company Name Incorporated", pw=mock.Mock())
+                another_pdf_path = render.save(resume, "Example Very Long Company Name Incorporated", pw=mock.Mock())
+            self.assertTrue(pdf_path.exists())
+            self.assertEqual(pdf_path.parent, Path(temp))
+            self.assertLessEqual(len(pdf_path.name), 45)
+            self.assertTrue(pdf_path.name.startswith("Example_Very_Long_"))
+            self.assertNotIn("Manish", pdf_path.name)
+            self.assertNotEqual(pdf_path.name, another_pdf_path.name)
+            self.assertTrue(all(len(path.name) <= 45 for path in Path(temp).iterdir()))
+            self.assertTrue(any(path.suffix == ".html" and len(path.name) == 45
+                                for path in Path(temp).iterdir()))
 
     def test_tracker_write_run_summary_creates_timestamped_file(self):
         with tempfile.TemporaryDirectory() as tmp:

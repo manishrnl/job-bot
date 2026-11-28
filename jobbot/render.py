@@ -247,12 +247,19 @@ def ats_years(resume):
 
 
 def save(resume, name_hint="", pw=None):
-    """Write PDF + TXT + HTML directly under output/ using timestamped filenames."""
-    stamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
-    stem = slug(resume.get('name', '').split(' ')[0], name_hint)
-    pdf = OUT / f"{stem}_{stamp}.pdf"
-    txt = OUT / f"{stem}_{stamp}.txt"
-    html_path = OUT / f"{stem}_{stamp}.html"
+    """Write PDF + TXT + HTML using company-and-time filenames capped at 45 characters."""
+    company = slug(name_hint) if name_hint else "Resume"
+    company = company[:17]
+    stamp_time = datetime.datetime.now()
+    while True:
+        stamp = stamp_time.strftime("%Y%m%d_%H%M%S_%f")
+        stem = f"{company}_{stamp}"
+        pdf = OUT / f"{stem}.pdf"
+        txt = OUT / f"{stem}.txt"
+        html_path = OUT / f"{stem}.html"
+        if not any(path.exists() for path in (pdf, txt, html_path)):
+            break
+        stamp_time += datetime.timedelta(microseconds=1)
     txt.write_text(ats.resume_text(resume))
     if pw is None:
         from playwright.sync_api import sync_playwright
