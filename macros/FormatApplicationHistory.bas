@@ -76,7 +76,6 @@ Private Sub ApplyApplicationHistoryFormatting()
             With ws.Cells(rowIndex, resumeCol)
                 .Font.Color = RGB(0, 97, 0)
                 .HorizontalAlignment = xlRight
-                If .Hyperlinks.Count > 0 Then .Font.Underline = xlUnderlineStyleSingle
             End With
         End If
 
@@ -98,12 +97,12 @@ Private Sub ApplyApplicationHistoryFormatting()
                     If .Hyperlinks.Count > 0 Then .Hyperlinks.Delete
                     linkTarget = target
                     If InStr(1, target, "linkedin.com/", vbTextCompare) > 0 Then
-                        linkTarget = target
+                        linkTarget = "microsoft-edge:" & target
                     End If
                     ws.Hyperlinks.Add Anchor:=ws.Cells(rowIndex, urlCol), Address:=linkTarget, _
                         TextToDisplay:=displayText
                     ws.Cells(rowIndex, urlCol).Font.Color = RGB(5, 99, 193)
-                    ws.Cells(rowIndex, urlCol).Font.Underline = xlUnderlineStyleSingle
+                    ws.Cells(rowIndex, urlCol).HorizontalAlignment = xlRight
                 End If
             End With
         End If
@@ -162,18 +161,21 @@ Private Sub ApplyApplicationHistoryFormatting()
             End If
         Next scoreCell
 
-        If noteCol > 0 Then ws.Cells(rowIndex, noteCol).WrapText = True
+        If noteCol > 0 Then
+            ws.Cells(rowIndex, noteCol).WrapText = False
+            ws.Cells(rowIndex, noteCol).Font.Color = RGB(0, 97, 0)
+        End If
     Next rowIndex
 
-    If dateCol > 0 Then ws.Columns(dateCol).ColumnWidth = 26
-    If statusCol > 0 Then ws.Columns(statusCol).ColumnWidth = 16
+    If dateCol > 0 Then ws.Columns(dateCol).ColumnWidth = 24
+    If statusCol > 0 Then ws.Columns(statusCol).ColumnWidth = 15
     If scoreCol > 0 Then ws.Columns(scoreCol).ColumnWidth = 6
     If fitCol > 0 Then ws.Columns(fitCol).ColumnWidth = 6
-    If titleCol > 0 Then ws.Columns(titleCol).ColumnWidth = 34
-    If companyCol > 0 Then ws.Columns(companyCol).ColumnWidth = 26
-    If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 44
-    If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 44
-    If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 30
+    If titleCol > 0 Then ws.Columns(titleCol).ColumnWidth = 25
+    If companyCol > 0 Then ws.Columns(companyCol).ColumnWidth = 25
+    If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 25
+    If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 25
+    If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 15
 
     ws.Activate
     ActiveWindow.FreezePanes = False
