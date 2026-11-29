@@ -55,7 +55,6 @@ configure its authentication before `jb init`, because profile extraction uses A
 | 🟣 Claude Code CLI | Install `@anthropic-ai/claude-code`, run `claude` to log in or provide `ANTHROPIC_API_KEY`, set `ai.backend: claude`, and configure `ai.claude_model` plus `ai.claude_fast_model`. This project does not call Anthropic's native API directly. |
 | 💎 Gemini CLI | Install `@google/gemini-cli`, sign in with `gemini`, and set `ai.backend: gemini`. |
 | 🟢 Codex CLI | Install `@openai/codex`, sign in with `codex login`, and set `ai.backend: codex`. |
-| 🦙 Ollama | Install Ollama, download a local model, and set `ai.backend: ollama` plus `ai.ollama_model`. |
 | 🔎 Google Jobs via SerpApi | Get a key from [SerpApi API key management](https://serpapi.com/manage-api-key), then set `search.google_jobs_provider: serpapi` and `search.google_jobs_api_key`. This is separate from the AI backend. |
 
 Claude CLI authentication is not the same as configuring an API-compatible provider. Do not put an

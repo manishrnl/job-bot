@@ -29,7 +29,8 @@ OpenAI's API base if omitted. The key must match the service configured by `api_
 | 🟣 **Claude Code** | `npm install -g @anthropic-ai/claude-code` | Run `claude` to log in, or set `ANTHROPIC_API_KEY` in the environment. Configure `ai.backend: claude`, `ai.claude_model`, and `ai.claude_fast_model`. |
 | 💎 **Gemini CLI** | `npm install -g @google/gemini-cli` | Run `gemini` and complete its sign-in flow; set `ai.backend: gemini`. |
 | 🟢 **Codex CLI** | `npm install -g @openai/codex` | Run `codex login`; set `ai.backend: codex`. |
-| 🦙 **Ollama** | Install from [ollama.com](https://ollama.com/download). | Pull a local model and set `ai.backend: ollama` plus `ai.ollama_model`. |
+
+## Do not use `ollama` as `scrapping jobs + generating resume + cover letter etc` needs powerful model such as `gemini,claude etc` which can't be served from `ollama` .
 
 Claude Code is invoked as a CLI; this project does **not** implement Anthropic's native Messages API.
 Do not paste a native Anthropic API key into `ai.api_key` unless using an OpenAI-compatible gateway
@@ -43,7 +44,7 @@ $env:ANTHROPIC_API_KEY = "YOUR_ANTHROPIC_API_KEY"
 
 Keep the key out of source files and shared terminal logs.
 
-With `ai.backend: auto`, jobbot checks for `claude`, `gemini`, `codex`, and `ollama` in that order.
+With `ai.backend: auto`, jobbot checks for `claude`, `gemini`and `codex` in that order.
 Set a specific backend to force it. API mode has no separate fast model or automatic model fallback.
 
 ### 🔎 Google Jobs provider credentials
@@ -58,7 +59,7 @@ SerpApi is a separate job-search provider, not an AI backend. If you use Google 
 1. 🔎 Discover jobs from a supported source.
 2. 🧹 Apply title, company, experience, and skill filters.
 3. 🤝 Check candidate fit against the description.
-4. ✍️ Tailor a resume and calculate a local ATS score.
+4. ✍️ Tailor a résumé and calculate a local ATS score.
 5. 📄 Save a PDF and supporting metadata.
 6. 📈 Track status and links in local application history.
 

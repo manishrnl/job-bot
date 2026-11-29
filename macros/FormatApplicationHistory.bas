@@ -1,136 +1,200 @@
-Attribute VB_Name = "ApplicationHistoryFormatting"
+Attribute VB_Name = "ApplicationHistoryAutoFormatting"
 Option Explicit
 
-Public Sub FormatApplicationHistory()
+Public Sub Auto_Open()
+    ApplyApplicationHistoryFormatting
+End Sub
+
+Private Sub ApplyApplicationHistoryFormatting()
     Dim ws As Worksheet
-    Dim lastRow As Long
-    Dim i As Long
-    Dim colIdx As Variant
-    Dim rawScore As Variant
-    Dim score As Double
+    Dim lastCell As Range
+    Dim lastRow As Long, lastCol As Long
+    Dim dateCol As Long, statusCol As Long, scoreCol As Long, fitCol As Long
+    Dim titleCol As Long, companyCol As Long, urlCol As Long, resumeCol As Long
+    Dim noteCol As Long
+    Dim rowIndex As Long
+    Dim scoreCell As Range
     Dim statusValue As String
+    Dim target As String, displayText As String, linkTarget As String
 
-    Set ws = ActiveSheet
-    lastRow = ws.Cells(ws.Rows.Count, "A").End(xlUp).Row
-    If lastRow < 1 Then Exit Sub
+    Set ws = ThisWorkbook.Worksheets("Applications")
+    Set lastCell = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
+        LookIn:=xlFormulas, LookAt:=xlPart, SearchOrder:=xlByRows, _
+        SearchDirection:=xlPrevious, MatchCase:=False)
+    If lastCell Is Nothing Then Exit Sub
 
-    With ws.Range("A1:I" & lastRow)
-        .Interior.ColorIndex = xlNone
-        .Font.Name = "Calibri"
-        .Font.Size = 11
-        .Font.Color = RGB(51, 51, 51)
-        .Font.Bold = False
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
-        .WrapText = False
-        .Borders.LineStyle = xlContinuous
-        .Borders.Color = RGB(255, 255, 255)
-    End With
+    lastRow = lastCell.Row
+    lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    dateCol = FindHeaderColumn(ws, "date", "when", "applied date")
+    statusCol = FindHeaderColumn(ws, "status", "application status")
+    scoreCol = FindHeaderColumn(ws, "ats score", "score")
+    fitCol = FindHeaderColumn(ws, "fit", "fit score")
+    titleCol = FindHeaderColumn(ws, "job title", "title", "position")
+    companyCol = FindHeaderColumn(ws, "company", "employer")
+    urlCol = FindHeaderColumn(ws, "linkedin job", "job link", "job url", "url", "link")
+    resumeCol = FindHeaderColumn(ws, "resume pdf", "resume", "cv")
+    noteCol = FindHeaderColumn(ws, "note", "notes", "reason")
 
-    With ws.Range("A1:I1")
-        .Interior.Color = RGB(23, 54, 93)
-        .Font.Color = RGB(255, 255, 255)
-        .Font.Bold = True
-        .HorizontalAlignment = xlCenter
-        .VerticalAlignment = xlCenter
-        .WrapText = True
-        .RowHeight = 26
-        .Borders.LineStyle = xlContinuous
-        .Borders.Color = RGB(255, 255, 255)
-    End With
+    If lastRow > 1 Then
+        With ws.Range(ws.Cells(2, 1), ws.Cells(lastRow, lastCol))
+            .Interior.ColorIndex = xlNone
+            .Font.Name = "Calibri"
+            .Font.Size = 11
+            .Font.Color = RGB(51, 51, 51)
+            .Font.Bold = False
+            .HorizontalAlignment = xlCenter
+            .VerticalAlignment = xlCenter
+            .WrapText = False
+            .Borders.LineStyle = xlContinuous
+            .Borders.Color = RGB(255, 255, 255)
+        End With
+    End If
 
-    For i = 2 To lastRow
-        If i Mod 2 = 1 Then ws.Range("A" & i & ":I" & i).Interior.Color = RGB(234, 242, 248)
-        ws.Rows(i).RowHeight = 24
-        ws.Cells(i, 1).NumberFormat = "ddd, mmm dd, yyyy, hh:mm"
-        ws.Cells(i, 1).Font.Bold = True
-        ws.Cells(i, 1).Font.Color = RGB(0, 32, 96)
-        ws.Cells(i, 5).Font.Bold = True
-        ws.Cells(i, 5).Font.Color = RGB(192, 0, 0)
-        ws.Cells(i, 5).WrapText = True
-        ws.Cells(i, 7).WrapText = True
-        ws.Cells(i, 8).WrapText = True
-        ws.Cells(i, 9).WrapText = True
+    For rowIndex = 2 To lastRow
+        If rowIndex Mod 2 = 1 Then
+            ws.Range(ws.Cells(rowIndex, 1), ws.Cells(rowIndex, lastCol)).Interior.Color = RGB(234, 242, 248)
+        End If
+        ws.Rows(rowIndex).RowHeight = 24
 
-        For Each colIdx In Array(2, 3, 4, 6, 7, 8, 9)
-            If Trim(CStr(ws.Cells(i, colIdx).Value)) = "-" Or _
-               Trim(CStr(ws.Cells(i, colIdx).Value)) = "N/A" Then
-                ws.Cells(i, colIdx).Font.Bold = True
-                ws.Cells(i, colIdx).Font.Color = RGB(0, 32, 96)
-            End If
-        Next colIdx
+        If dateCol > 0 Then
+            ws.Cells(rowIndex, dateCol).NumberFormat = "ddd, mmm dd, yyyy, hh:mm"
+            ws.Cells(rowIndex, dateCol).Font.Bold = True
+            ws.Cells(rowIndex, dateCol).Font.Color = RGB(0, 32, 96)
+        End If
 
-        statusValue = LCase(Trim(CStr(ws.Cells(i, 2).Value)))
-        Select Case statusValue
-            Case "applied"
-                ws.Cells(i, 2).Interior.Color = RGB(198, 239, 206)
-                ws.Cells(i, 2).Font.Color = RGB(0, 97, 0)
-            Case "error", "stuck"
-                ws.Cells(i, 2).Interior.Color = RGB(252, 228, 214)
-                ws.Cells(i, 2).Font.Color = RGB(156, 0, 6)
-            Case "draft-saved", "draft-local", "dry-run", "external", "apply manually"
-                ws.Cells(i, 2).Interior.Color = RGB(221, 235, 247)
-                ws.Cells(i, 2).Font.Color = RGB(31, 78, 120)
-            Case "low-fit", "low-match"
-                ws.Cells(i, 2).Interior.Color = RGB(255, 242, 204)
-                ws.Cells(i, 2).Font.Color = RGB(156, 101, 0)
-            Case "excluded"
-                ws.Cells(i, 2).Interior.Color = RGB(231, 230, 230)
-                ws.Cells(i, 2).Font.Color = RGB(102, 102, 102)
-        End Select
-        ws.Cells(i, 2).Font.Bold = True
+        If titleCol > 0 Then
+            ws.Cells(rowIndex, titleCol).Font.Bold = True
+            ws.Cells(rowIndex, titleCol).Font.Color = RGB(156, 0, 6)
+            ws.Cells(rowIndex, titleCol).WrapText = True
+        End If
+        If companyCol > 0 Then
+            ws.Cells(rowIndex, companyCol).Font.Color = RGB(156, 0, 6)
+            ws.Cells(rowIndex, companyCol).WrapText = True
+        End If
 
-        For Each colIdx In Array(3, 4)
-            rawScore = ws.Cells(i, colIdx).Value
-            If Trim(CStr(rawScore)) = "-" Then
-                ws.Cells(i, colIdx).Font.Bold = True
-                ws.Cells(i, colIdx).Font.Color = RGB(0, 32, 96)
-            ElseIf IsNumeric(rawScore) And Not IsEmpty(rawScore) And VarType(rawScore) <> vbBoolean Then
-                score = CDbl(rawScore)
-                ws.Cells(i, colIdx).Font.Bold = True
-                If score > 90 Then
-                    ws.Cells(i, colIdx).Interior.Color = RGB(226, 240, 217)
-                    ws.Cells(i, colIdx).Font.Color = RGB(0, 97, 0)
-                ElseIf score >= 80 Then
-                    ws.Cells(i, colIdx).Interior.Color = RGB(198, 224, 180)
-                    ws.Cells(i, colIdx).Font.Color = RGB(55, 86, 35)
-                ElseIf score >= 70 Then
-                    ws.Cells(i, colIdx).Interior.Color = RGB(255, 242, 204)
-                    ws.Cells(i, colIdx).Font.Color = RGB(156, 101, 0)
-                Else
-                    ws.Cells(i, colIdx).Interior.Color = RGB(252, 228, 214)
-                    ws.Cells(i, colIdx).Font.Color = RGB(156, 0, 6)
+        If resumeCol > 0 Then
+            With ws.Cells(rowIndex, resumeCol)
+                .Font.Color = RGB(0, 97, 0)
+                .HorizontalAlignment = xlRight
+                If .Hyperlinks.Count > 0 Then .Font.Underline = xlUnderlineStyleSingle
+            End With
+        End If
+
+        If urlCol > 0 Then
+            With ws.Cells(rowIndex, urlCol)
+                displayText = CStr(.Value)
+                target = displayText
+                If .Hyperlinks.Count > 0 Then
+                    If Len(.Hyperlinks(1).Address) > 0 Then target = .Hyperlinks(1).Address
+                End If
+                If LCase$(Left$(target, 15)) = "microsoft-edge:" Then target = Mid$(target, 16)
+                If LCase$(Left$(target, 4)) = "www." Then target = "https://" & target
+                If LCase$(Left$(target, 13)) = "linkedin.com/" Then target = "https://www." & target
+                If LCase$(Left$(target, 8)) = "https://" Or LCase$(Left$(target, 7)) = "http://" Then
+                    If Len(displayText) = 0 Or LCase$(Left$(displayText, 4)) = "www." Or _
+                       LCase$(Left$(displayText, 8)) = "https://" Or LCase$(Left$(displayText, 7)) = "http://" Then
+                        displayText = target
+                    End If
+                    If .Hyperlinks.Count > 0 Then .Hyperlinks.Delete
+                    linkTarget = target
+                    If InStr(1, target, "linkedin.com/", vbTextCompare) > 0 Then
+                        linkTarget = target
+                    End If
+                    ws.Hyperlinks.Add Anchor:=ws.Cells(rowIndex, urlCol), Address:=linkTarget, _
+                        TextToDisplay:=displayText
+                    ws.Cells(rowIndex, urlCol).Font.Color = RGB(5, 99, 193)
+                    ws.Cells(rowIndex, urlCol).Font.Underline = xlUnderlineStyleSingle
+                End If
+            End With
+        End If
+
+        If statusCol > 0 Then
+            With ws.Cells(rowIndex, statusCol)
+                statusValue = LCase$(Trim$(CStr(.Value)))
+                .Font.Bold = True
+                Select Case statusValue
+                    Case "-"
+                        .Interior.ColorIndex = xlNone
+                        .Font.Color = RGB(31, 78, 120)
+                    Case "error", "login error", "invalid url", "stuck"
+                        .Interior.Color = RGB(255, 199, 206)
+                        .Font.Color = RGB(156, 0, 6)
+                    Case "excluded", "low match", "low fit", "closed", "low-match", "low-fit"
+                        .Interior.Color = RGB(255, 235, 156)
+                        .Font.Color = RGB(156, 101, 0)
+                    Case "applied"
+                        .Interior.Color = RGB(198, 239, 206)
+                        .Font.Color = RGB(0, 97, 0)
+                    Case "3-5 years experience", "5-7 years of experience", "7+ years of experience", _
+                         "apply manually", "apply_manually", "data scientist", _
+                         "draft-saved", "draft-local", "dry-run", "external"
+                        .Interior.Color = RGB(221, 235, 247)
+                        .Font.Color = RGB(31, 78, 120)
+                    Case Else
+                        If Len(statusValue) > 0 Then
+                            .Interior.Color = RGB(242, 242, 242)
+                            .Font.Color = RGB(51, 51, 51)
+                        End If
+                End Select
+            End With
+        End If
+
+        For Each scoreCell In ws.Range(ws.Cells(rowIndex, 1), ws.Cells(rowIndex, lastCol))
+            If scoreCell.Column = scoreCol Or scoreCell.Column = fitCol Then
+                If Trim$(CStr(scoreCell.Value)) = "-" Then
+                    scoreCell.Interior.Color = RGB(255, 235, 156)
+                    scoreCell.Font.Color = RGB(156, 101, 0)
+                    scoreCell.Font.Bold = True
+                ElseIf IsNumeric(scoreCell.Value) And Not IsEmpty(scoreCell.Value) And _
+                       VarType(scoreCell.Value) <> vbBoolean Then
+                    scoreCell.Font.Bold = True
+                    If CDbl(scoreCell.Value) >= 75 Then
+                        scoreCell.Interior.Color = RGB(198, 239, 206)
+                        scoreCell.Font.Color = RGB(0, 97, 0)
+                    ElseIf CDbl(scoreCell.Value) >= 50 Then
+                        scoreCell.Interior.Color = RGB(255, 235, 156)
+                        scoreCell.Font.Color = RGB(156, 101, 0)
+                    Else
+                        scoreCell.Interior.Color = RGB(255, 199, 206)
+                        scoreCell.Font.Color = RGB(156, 0, 6)
+                    End If
                 End If
             End If
-        Next colIdx
+        Next scoreCell
 
-        If ws.Cells(i, 7).Hyperlinks.Count > 0 Then
-            ws.Cells(i, 7).Font.Color = RGB(5, 99, 193)
-            ws.Cells(i, 7).Font.Underline = xlUnderlineStyleSingle
-        End If
-        If ws.Cells(i, 8).Hyperlinks.Count > 0 Then
-            ws.Cells(i, 8).Font.Color = RGB(0, 128, 0)
-            ws.Cells(i, 8).Font.Underline = xlUnderlineStyleSingle
-        End If
-        If ws.Cells(i, 9).Hyperlinks.Count > 0 Then
-            ws.Cells(i, 9).Font.Color = RGB(5, 99, 193)
-            ws.Cells(i, 9).Font.Underline = xlUnderlineStyleSingle
-        End If
-    Next i
+        If noteCol > 0 Then ws.Cells(rowIndex, noteCol).WrapText = True
+    Next rowIndex
 
-    ws.Columns("A").ColumnWidth = 19
-    ws.Columns("B").ColumnWidth = 16
-    ws.Columns("C").ColumnWidth = 11
-    ws.Columns("D").ColumnWidth = 10
-    ws.Columns("E").ColumnWidth = 34
-    ws.Columns("F").ColumnWidth = 26
-    ws.Columns("G").ColumnWidth = 44
-    ws.Columns("H").ColumnWidth = 44
-    ws.Columns("I").ColumnWidth = 30
-    If ws.AutoFilterMode Then ws.AutoFilterMode = False
-    ws.Range("A1:I" & lastRow).AutoFilter
+    If dateCol > 0 Then ws.Columns(dateCol).ColumnWidth = 26
+    If statusCol > 0 Then ws.Columns(statusCol).ColumnWidth = 16
+    If scoreCol > 0 Then ws.Columns(scoreCol).ColumnWidth = 6
+    If fitCol > 0 Then ws.Columns(fitCol).ColumnWidth = 6
+    If titleCol > 0 Then ws.Columns(titleCol).ColumnWidth = 34
+    If companyCol > 0 Then ws.Columns(companyCol).ColumnWidth = 26
+    If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 44
+    If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 44
+    If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 30
+
     ws.Activate
     ActiveWindow.FreezePanes = False
     ws.Range("B2").Select
     ActiveWindow.FreezePanes = True
 End Sub
+
+Private Function FindHeaderColumn(ws As Worksheet, ParamArray headerNames() As Variant) As Long
+    Dim columnIndex As Long
+    Dim candidate As Variant
+    Dim lastHeader As Long
+    Dim headerValue As String
+
+    lastHeader = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    For columnIndex = 1 To lastHeader
+        headerValue = LCase$(Trim$(CStr(ws.Cells(1, columnIndex).Value)))
+        For Each candidate In headerNames
+            If headerValue = LCase$(CStr(candidate)) Then
+                FindHeaderColumn = columnIndex
+                Exit Function
+            End If
+        Next candidate
+    Next columnIndex
+End Function
