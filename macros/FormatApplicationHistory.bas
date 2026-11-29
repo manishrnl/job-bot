@@ -8,23 +8,43 @@ End Sub
 Private Sub ApplyApplicationHistoryFormatting()
     Dim ws As Worksheet
     Dim lastCell As Range
+    Dim tableRange As Range
+    Dim dataRange As Range
     Dim lastRow As Long, lastCol As Long
     Dim dateCol As Long, statusCol As Long, scoreCol As Long, fitCol As Long
     Dim titleCol As Long, companyCol As Long, urlCol As Long, resumeCol As Long
     Dim noteCol As Long
-    Dim rowIndex As Long
+    Dim colIndex As Long, rowIndex As Long
     Dim scoreCell As Range
     Dim statusValue As String
     Dim target As String, displayText As String, linkTarget As String
+    Dim prevScreenUpdating As Boolean
+    Dim prevEnableEvents As Boolean
+
+    prevScreenUpdating = Application.ScreenUpdating
+    prevEnableEvents = Application.EnableEvents
+    Application.ScreenUpdating = False
+    Application.EnableEvents = False
+
+    On Error GoTo Cleanup
 
     Set ws = ThisWorkbook.Worksheets("Applications")
     Set lastCell = ws.Cells.Find(What:="*", After:=ws.Cells(1, 1), _
         LookIn:=xlFormulas, LookAt:=xlPart, SearchOrder:=xlByRows, _
         SearchDirection:=xlPrevious, MatchCase:=False)
-    If lastCell Is Nothing Then Exit Sub
+    If lastCell Is Nothing Then GoTo Cleanup
 
     lastRow = lastCell.Row
     lastCol = ws.Cells(1, ws.Columns.Count).End(xlToLeft).Column
+    If lastCol < 1 Then GoTo Cleanup
+
+    Set tableRange = ws.Range(ws.Cells(1, 1), ws.Cells(lastRow, lastCol))
+    ws.Cells.WrapText = True
+    tableRange.WrapText = True
+    For colIndex = 1 To lastCol
+        ws.Columns(colIndex).WrapText = True
+    Next colIndex
+
     dateCol = FindHeaderColumn(ws, "date", "when", "applied date")
     statusCol = FindHeaderColumn(ws, "status", "application status")
     scoreCol = FindHeaderColumn(ws, "ats score", "score")
@@ -32,11 +52,18 @@ Private Sub ApplyApplicationHistoryFormatting()
     titleCol = FindHeaderColumn(ws, "job title", "title", "position")
     companyCol = FindHeaderColumn(ws, "company", "employer")
     urlCol = FindHeaderColumn(ws, "linkedin job", "job link", "job url", "url", "link")
-    resumeCol = FindHeaderColumn(ws, "resume pdf", "resume", "cv")
+    resumeCol = FindHeaderColumn(ws, "resume pdf", "resume", "cv", "resume file", "resume link")
     noteCol = FindHeaderColumn(ws, "note", "notes", "reason")
 
+    With tableRange.Borders
+        .LineStyle = xlContinuous
+        .Weight = xlSmall
+        .Color = RGB(191, 191, 191)
+    End With
+
     If lastRow > 1 Then
-        With ws.Range(ws.Cells(2, 1), ws.Cells(lastRow, lastCol))
+        Set dataRange = ws.Range(ws.Cells(2, 1), ws.Cells(lastRow, lastCol))
+        With dataRange
             .Interior.ColorIndex = xlNone
             .Font.Name = "Calibri"
             .Font.Size = 11
@@ -44,9 +71,12 @@ Private Sub ApplyApplicationHistoryFormatting()
             .Font.Bold = False
             .HorizontalAlignment = xlCenter
             .VerticalAlignment = xlCenter
-            .WrapText = False
-            .Borders.LineStyle = xlContinuous
-            .Borders.Color = RGB(255, 255, 255)
+            .WrapText = True
+        End With
+        With dataRange.Borders
+            .LineStyle = xlContinuous
+            .Weight = xlThin
+            .Color = RGB(191, 191, 191)
         End With
     End If
 
@@ -54,28 +84,39 @@ Private Sub ApplyApplicationHistoryFormatting()
         If rowIndex Mod 2 = 1 Then
             ws.Range(ws.Cells(rowIndex, 1), ws.Cells(rowIndex, lastCol)).Interior.Color = RGB(234, 242, 248)
         End If
-        ws.Rows(rowIndex).RowHeight = 24
+        ws.Range(ws.Cells(rowIndex, 1), ws.Cells(rowIndex, lastCol)).WrapText = True
+        ws.Rows(rowIndex).RowHeight = 35
 
         If dateCol > 0 Then
-            ws.Cells(rowIndex, dateCol).NumberFormat = "ddd, mmm dd, yyyy, hh:mm"
-            ws.Cells(rowIndex, dateCol).Font.Bold = True
-            ws.Cells(rowIndex, dateCol).Font.Color = RGB(0, 32, 96)
+            With ws.Cells(rowIndex, dateCol)
+                .NumberFormat = "ddd, mmm dd, yyyy, hh:mm"
+                .Font.Bold = True
+                .Font.Color = RGB(0, 32, 96)
+                .WrapText = True
+            End With
         End If
 
         If titleCol > 0 Then
-            ws.Cells(rowIndex, titleCol).Font.Bold = True
-            ws.Cells(rowIndex, titleCol).Font.Color = RGB(156, 0, 6)
-            ws.Cells(rowIndex, titleCol).WrapText = True
+            With ws.Cells(rowIndex, titleCol)
+                .Font.Bold = True
+                .Font.Color = RGB(156, 0, 6)
+                .WrapText = True
+            End With
         End If
+
         If companyCol > 0 Then
-            ws.Cells(rowIndex, companyCol).Font.Color = RGB(156, 0, 6)
-            ws.Cells(rowIndex, companyCol).WrapText = True
+            With ws.Cells(rowIndex, companyCol)
+                .Font.Color = RGB(156, 0, 6)
+                .WrapText = True
+            End With
         End If
 
         If resumeCol > 0 Then
             With ws.Cells(rowIndex, resumeCol)
+                If .Hyperlinks.Count > 0 Then .Hyperlinks.Delete
                 .Font.Color = RGB(0, 97, 0)
-                .HorizontalAlignment = xlRight
+                .Font.Underline = False
+                .WrapText = True
             End With
         End If
 
@@ -101,8 +142,12 @@ Private Sub ApplyApplicationHistoryFormatting()
                     End If
                     ws.Hyperlinks.Add Anchor:=ws.Cells(rowIndex, urlCol), Address:=linkTarget, _
                         TextToDisplay:=displayText
-                    ws.Cells(rowIndex, urlCol).Font.Color = RGB(5, 99, 193)
-                    ws.Cells(rowIndex, urlCol).HorizontalAlignment = xlRight
+                        With ws.Cells(rowIndex, urlCol)
+                        .Font.Color = RGB(5, 99, 193)
+                        .WrapText = True
+                        .Font.Underline = False
+                        .HorizontalAlignment = xlCenter
+                    End With
                 End If
             End With
         End If
@@ -111,6 +156,7 @@ Private Sub ApplyApplicationHistoryFormatting()
             With ws.Cells(rowIndex, statusCol)
                 statusValue = LCase$(Trim$(CStr(.Value)))
                 .Font.Bold = True
+                .WrapText = True
                 Select Case statusValue
                     Case "-"
                         .Interior.ColorIndex = xlNone
@@ -139,6 +185,7 @@ Private Sub ApplyApplicationHistoryFormatting()
         End If
 
         For Each scoreCell In ws.Range(ws.Cells(rowIndex, 1), ws.Cells(rowIndex, lastCol))
+            scoreCell.WrapText = True
             If scoreCell.Column = scoreCol Or scoreCell.Column = fitCol Then
                 If Trim$(CStr(scoreCell.Value)) = "-" Then
                     scoreCell.Interior.Color = RGB(255, 235, 156)
@@ -162,25 +209,42 @@ Private Sub ApplyApplicationHistoryFormatting()
         Next scoreCell
 
         If noteCol > 0 Then
-            ws.Cells(rowIndex, noteCol).WrapText = False
-            ws.Cells(rowIndex, noteCol).Font.Color = RGB(0, 97, 0)
+            With ws.Cells(rowIndex, noteCol)
+                .WrapText = True
+                .Font.Color = RGB(105, 17, 7)
+            End With
         End If
+
+        ws.Rows(rowIndex).RowHeight = 45
     Next rowIndex
 
     If dateCol > 0 Then ws.Columns(dateCol).ColumnWidth = 24
-    If statusCol > 0 Then ws.Columns(statusCol).ColumnWidth = 15
+    If statusCol > 0 Then ws.Columns(statusCol).ColumnWidth = 10
     If scoreCol > 0 Then ws.Columns(scoreCol).ColumnWidth = 6
     If fitCol > 0 Then ws.Columns(fitCol).ColumnWidth = 6
     If titleCol > 0 Then ws.Columns(titleCol).ColumnWidth = 25
     If companyCol > 0 Then ws.Columns(companyCol).ColumnWidth = 25
-    If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 25
-    If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 25
-    If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 15
+    If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 20
+    If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 26
+    If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 17
 
-    ws.Activate
-    ActiveWindow.FreezePanes = False
-    ws.Range("B2").Select
-    ActiveWindow.FreezePanes = True
+    For colIndex = 1 To lastCol
+        ws.Columns(colIndex).WrapText = True
+    Next colIndex
+    ws.Cells.WrapText = True
+
+    If Not ThisWorkbook.Windows(1) Is Nothing Then
+        If ThisWorkbook.Windows(1).View = xlNormalView Then
+            ws.Activate
+            ThisWorkbook.Windows(1).FreezePanes = False
+            ws.Range("B2").Select
+            ThisWorkbook.Windows(1).FreezePanes = True
+        End If
+    End If
+
+Cleanup:
+    Application.EnableEvents = prevEnableEvents
+    Application.ScreenUpdating = prevScreenUpdating
 End Sub
 
 Private Function FindHeaderColumn(ws As Worksheet, ParamArray headerNames() As Variant) As Long
