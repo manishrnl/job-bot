@@ -1,0 +1,6 @@
+# API credentials are stored in the root .env file.
+ai:
+  backend: api
+  api_base: https://api.aicredits.in/v1
+  api_model: google/gemini-2.5-flash-lite
+  timeout: 300

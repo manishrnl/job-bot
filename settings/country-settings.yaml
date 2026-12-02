@@ -1,0 +1,7 @@
+# User-specific settings. This file is Git-ignored.
+country:
+  home_country: India
+  search_outside_home_country: true
+  outside_home_work_modes:
+  - remote
+  want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country: false

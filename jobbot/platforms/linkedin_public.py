@@ -11,14 +11,13 @@ import time
 import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
-from rich.console import Console
 
 from ..config import CFG
+from ..pipeline import log
 
 GUEST = "https://www.linkedin.com/jobs-guest/jobs/api"
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/155.0 Safari/537.36")
-console = Console(stderr=True)
 _retry_after = 0.0
 
 
@@ -30,6 +29,7 @@ def _get(url, tries=None):
     if time.monotonic() < _retry_after:
         return ""
     for i in range(tries):
+        log("DEBUG", f"LinkedIn public request {i + 1}/{tries} (timeout {timeout:g}s)")
         req = urllib.request.Request(url, headers={"User-Agent": UA, "Accept-Language": "en-US,en;q=0.9"})
         try:
             with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -37,22 +37,24 @@ def _get(url, tries=None):
         except urllib.error.HTTPError as e:
             if e.code in (429, 999) or e.code >= 500:  # rate limited: back off
                 if i + 1 < tries:
+                    log("WARN", f"LinkedIn returned HTTP {e.code}; retrying shortly")
                     time.sleep(min(2 * (i + 1), 6))
                 continue
-            console.print(f"[yellow]LinkedIn public jobs endpoint returned HTTP {e.code}; skipping this request.[/]")
+            log("WARN", f"LinkedIn public jobs endpoint returned HTTP {e.code}; skipping this request")
             return ""
         except (urllib.error.URLError, TimeoutError, socket.timeout, ssl.SSLError, OSError) as exc:
             if i + 1 < tries:
+                log("WARN", f"LinkedIn request failed ({type(exc).__name__}); retrying shortly")
                 time.sleep(min(2 * (i + 1), 6))
                 continue
             _retry_after = time.monotonic() + 30
-            console.print(f"[yellow]LinkedIn public jobs endpoint is unavailable ({type(exc).__name__}: {exc}). "
-                          "Skipping this request and cooling down before retrying.[/]")
+            log("WARN", f"LinkedIn public jobs endpoint is unavailable ({type(exc).__name__}); "
+                "skipping this request and cooling down for 30s")
             return ""
         if i + 1 == tries:
             _retry_after = time.monotonic() + 30
-            console.print("[yellow]LinkedIn public search is temporarily unavailable or rate limited. "
-                          "Skipping this request and cooling down before retrying.[/]")
+            log("WARN", "LinkedIn public search is temporarily unavailable or rate limited; "
+                "skipping this request and cooling down for 30s")
     return ""
 
 
@@ -120,6 +122,12 @@ def details(job):
     job["company"] = job.get("company") or _first(r'topcard__org-name-link[^>]*>(.*?)</a>', page)
     crit = re.findall(r'description__job-criteria-text[^>]*>(.*?)</span>', page, re.S)
     job["seniority"] = _text(crit[0]) if crit else ""
+    job["employment_type"] = next(
+        (value for value in map(_text, crit)
+         if re.search(r"\b(full.?time|part.?time|contract|internship|temporary|apprenticeship|freelance)\b",
+                      value, re.I)),
+        "",
+    )
     m = re.search(r'public_jobs_apply-link-([a-z_]+)', page)
     job["easy_apply"] = None if not m else "offsite" not in m.group(1)
     return job

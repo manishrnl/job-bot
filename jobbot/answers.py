@@ -1,5 +1,6 @@
 """Answers application-form questions: contact fields -> config rules -> cache -> AI."""
 import difflib
+import hashlib
 import json
 import re
 
@@ -60,13 +61,9 @@ def _contact(q):
 NAV_JUNK = re.compile(r"my network|notifications|for business|messaging|skip to (main|search)", re.I)
 META = re.compile(r"not a (form )?question|can.?t answer|cannot answer|unable to|please (share|provide|check)|"
                   r"as an ai|appears to be|i.?m sorry|no answer|scraped|navigation", re.I)
-# Logistics/preference questions: the "general choice" that keeps the application moving.
-AGREEABLE = re.compile(r"comfortable|willing|open to|relocat|commute|on-?site|office|shift|join within|"
-                       r"available|agree|consent|okay with|ok with|fine with|budget|ctc range|background check", re.I)
 EXPERIENCE_QUESTION = re.compile(
     r"\bexperience\b|\bhow many years\b|\bhow long have you\b|"
     r"\byears?\s+(?:of\s+(?:work|professional|industry)|working|worked|with|in|using)\b", re.I)
-ZERO_EXPERIENCE_OPTION = re.compile(r"\b0(?:\.0)?\b|no experience|none|never|less than 1 year|under 1 year|fresher|entry level", re.I)
 
 
 def _ctc_units(q, value):
@@ -86,49 +83,17 @@ def looks_like_question(label):
 
 
 def default_answer(question, options, numeric):
-    """General, safe choice when the AI is unsure or returned junk."""
-    if options:
-        yes = next((o for o in options if o.strip().lower() in ("yes", "y", "true")), None)
-        no = next((o for o in options if o.strip().lower() in ("no", "n", "false")), None)
-        if yes and (AGREEABLE.search(question) or not no):
-            return yes
-        return yes or pick_option("", options) or options[0]
-    return "0" if numeric else ""
-
-
-def _fresher_experience_answer(options):
-    """Return zero experience, choosing an equivalent option when the form restricts the choices."""
-    if not options:
-        return "0"
-    zero = next((o for o in options if ZERO_EXPERIENCE_OPTION.search(o)), None)
-    if zero:
-        return zero
-    # If the form only offers Yes/No, zero experience is represented by No.
-    no = next((o for o in options if o.strip().lower() in ("no", "n", "false")), None)
-    if no:
-        return no
-    numeric_options = []
-    for option in options:
-        nums = re.findall(r"\d+(?:\.\d+)?", option.replace(",", ""))
-        if nums:
-            numeric_options.append((min(float(n) for n in nums), option))
-    if numeric_options:
-        return min(numeric_options, key=lambda item: item[0])[1]
-    return options[0]
+    """Leave factual questions unanswered when profile/config data cannot support a response."""
+    return ""
 
 
 def answer(question, options=None, numeric=False, long=False):
     q = " ".join(question.lower().split())
     options = [o for o in (options or []) if o]
-
-    # This rule runs before contact/config answers, cache lookup, and AI so a past
-    # "Yes, 5 years" answer can never be reused for this fresher profile.
-    if EXPERIENCE_QUESTION.search(q):
-        return _fresher_experience_answer(options)
+    experience_question = bool(EXPERIENCE_QUESTION.search(q))
 
     ans = _contact(q) if not options else None
 
-    # Other questions can still be tailored to the profile; experience questions return above.
     skill_specific = (re.search(r"\bexperience\b.*\b(with|in|using|on)\b", q)
                       and not re.search(r"\b(total|overall|industry|it industry|relevant)\b", q))
     if ans is None:
@@ -136,26 +101,36 @@ def answer(question, options=None, numeric=False, long=False):
             if skill_specific and any("experience" in m.lower() for m in rule.get("match", [])):
                 continue
             if any(m.lower() in q for m in rule.get("match", [])):
-                ans = _ctc_units(q, str(rule.get("answer", ""))) if "ctc" in rule["match"][0] else str(rule.get("answer", ""))
+                value = str(rule.get("answer", ""))
+                if not value.strip():
+                    continue
+                ans = _ctc_units(q, value) if "ctc" in rule["match"][0] else value
                 break
 
-    key = q + ("|" + "|".join(options) if options else "")
-    if ans is None and "cover letter" not in q and key in _cache:
+    cache_context = json.dumps(
+        {"profile": _profile, "job": _job},
+        sort_keys=True,
+        ensure_ascii=False,
+        default=str,
+    )
+    profile_key = hashlib.sha256(cache_context.encode("utf-8")).hexdigest()
+    key = profile_key + "|" + q + ("|" + "|".join(options) if options else "")
+    if ans is None and not experience_question and "cover letter" not in q and key in _cache:
         ans = _cache[key]
 
     if ans is None:
         ans = _ask_ai(question, options, numeric, long or "cover letter" in q)
         valid = ans and not META.search(ans) and (not options or _matches(ans, options))
         if not valid:
-            ans = default_answer(q, options, numeric)
-        elif "cover letter" not in q:
+            ans = "" if experience_question else default_answer(q, options, numeric)
+        elif not experience_question and "cover letter" not in q:
             _cache[key] = ans
             CACHE_PATH.write_text(json.dumps(_cache, indent=2, ensure_ascii=False))
 
-    if numeric:
+    if numeric and ans:
         m = re.search(r"\d+(\.\d+)?", ans.replace(",", ""))
         ans = m.group(0) if m else "0"
-    if options:
+    if options and ans:
         ans = pick_option(ans, options) or ans
     return ans
 
@@ -182,14 +157,12 @@ def _ask_ai(question, options, numeric, long):
            ("Reply in 90-140 words, plain and specific, no cliches, no em dashes." if long else
             "Reply in one short line (max 20 words)."))
     prompt = f"""You are filling a job application form on behalf of this candidate. Answer truthfully from
-the profile, but keep the application moving: never reject yourself.
-Skills: if the profile shows X, answer Yes / its years from the profile dates. If X is not in the profile but
-is in the same field (backend, APIs, databases, cloud, DevOps, web, JS/TS ecosystem, AI/LLM), answer Yes /
-1 year: the candidate can work with it. Answer No / 0 only for a clearly different field (e.g. SAP, iOS,
-embedded, mainframe).
-For logistics/preferences (office days, location, relocation, shifts, joining time, budget range): Yes.
-For self-ratings ("rate yourself out of 5"): a number, 3 or 4 based on the profile.
-If unsure, give the most common reasonable answer. Never explain, never refuse, never ask for clarification.
+the profile and configured answers. Never invent experience, skills, availability, or eligibility.
+Use only the profile or configured answers to state years of experience. Do not count projects or
+education as professional employment, and do not assume a minimum number of years for a skill.
+Answer logistics, work authorization, salary, and preferences only when supported by configured facts.
+For self-ratings, use only evidence in the profile. If a factual answer cannot be determined, return an
+empty response. Never explain or ask for clarification.
 
 Question: {question}
 {fmt}
@@ -201,7 +174,7 @@ Candidate: {_brief()}"""
     try:
         out = ai.ask(prompt, fast=not long).strip()
     except RuntimeError:
-        return options[0] if options else ("0" if numeric else "")
+        return ""
     if long or not out:
         return out
     return out.splitlines()[0].strip().strip('"')

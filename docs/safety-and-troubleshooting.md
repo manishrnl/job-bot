@@ -19,14 +19,15 @@
 | Problem | Fix |
 |---|---|
 | 🧠 `No AI CLI found` | Install and log in to a CLI backend, or configure the API backend. |
+| ⏳ LinkedIn run appears idle | Timestamped logs show search, AI, browser, and Excel-sync stages. AI calls can each wait up to `ai.timeout` seconds; LinkedIn requests retry according to `search.request_timeout_seconds` and `search.request_retries`. |
 | 🔐 `Not logged in` | Run `.\jb login linkedin`; the session is stored locally. |
 | 🌐 Browser login is missing | Run `.\jb login linkedin` to sign in to jobbot's isolated browser profile, or use `.\jb use-chrome` to import a Chrome profile. |
-| 📊 Excel formatting is missing or out of date | Open the `.xlsm` in Excel and run the matching formatter from the Macro dialog (Alt+F8): `FormatApplicationHistory` for jobbot's standard layout, or `FormatColumnBVisuals` for status/scores in columns B/F/G. |
-| 🌐 Excel links open in the wrong browser | Set your preferred default browser for HTTPS links in Windows Settings. |
-| 🔎 Google automated-traffic challenge | Verify `search.google_jobs_provider: serpapi` and the API key under `search:` in `config.yaml`. |
+| 📊 Excel formatting is missing or out of date | Open the `.xlsm` in Excel and run `Auto_Open` from the Macro dialog (Alt+F8) to apply the supplied formatter. |
+| 🌐 Excel LinkedIn links do not open | Install [Microsoft Edge](https://www.microsoft.com/edge/download); tracker links use the Edge protocol. |
+| 🔎 Google automated-traffic challenge | Verify `search.google_jobs_provider: serpapi` in `settings/job-search.yaml` and `SERPAPI_API_KEY` in `.env`. |
 | 🔑 SerpApi provider error | Check the key at [SerpApi API key management](https://serpapi.com/manage-api-key), account status, and quota. |
 | 🕒 Google posted-time filter not supported | Remove `-t`; the configured SerpApi Google Jobs API does not document this filter. |
-| 📭 Few jobs pass screening | Review `apply.min_fit`, `apply.min_skill_overlap`, excluded title terms, and skills. |
+| 📭 Few jobs pass screening | Review `search.experience_level`, `search.max_required_experience_years`, country/visa settings, allowed work modes, required skills, and `apply.min_fit`. |
 | 🪟 Windows says scripts are disabled | Run `powershell -ExecutionPolicy Bypass -File setup.ps1`. |
 | 🐍 Windows cannot find Python | Install Python from [python.org](https://www.python.org/downloads/) and enable PATH setup. |
 

@@ -1,0 +1,8 @@
+# User-specific settings. This file is Git-ignored.
+resume:
+  target_role: Java Full Stack Developer (Fresher)
+  accent_color: '#1F4E79'
+  pages: auto
+  one_page_max_experience_years: 7
+  min_score: 95
+  refine_passes: 2

@@ -226,12 +226,18 @@ class TestLinkedInManualPreparation(unittest.TestCase):
     def test_regular_discovery_includes_offsite_jobs(self):
         candidate = {
             "id": "321", "title": "Backend Engineer", "company": "Acme",
-            "url": "https://www.linkedin.com/jobs/view/321/",
+            "url": "https://www.linkedin.com/jobs/view/321/", "location": "Bengaluru, India",
         }
-        offsite_job = {**candidate, "jd": "Java and Spring Boot " * 10, "easy_apply": False}
+        offsite_job = {
+            **candidate,
+            "jd": "Entry-level Java and Spring Boot " * 10,
+            "easy_apply": False,
+        }
         with mock.patch.object(linkedin.linkedin_public, "search", return_value=iter([candidate])) as search, \
              mock.patch.object(linkedin.linkedin_public, "details_many", return_value=iter([offsite_job])), \
-               mock.patch.object(linkedin.ats, "quick_match", return_value=["Java", "Spring Boot"]):
+               mock.patch.object(linkedin.ats, "quick_match", return_value=["Java", "Spring Boot"]), \
+               mock.patch.object(linkedin.tracker, "record"), \
+               mock.patch.dict(linkedin.CFG["visa"], {"countries": ["India"]}):
             found = list(linkedin.discover({}, ["Backend Engineer"], "India", 1))
 
         self.assertEqual(found, [offsite_job])

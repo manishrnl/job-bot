@@ -3,25 +3,25 @@
 ## 🔑 Required SerpApi setup
 
 To search Google Jobs through jobbot, users **must configure a SerpApi API key**. Get the key from
-[SerpApi's API key page](https://serpapi.com/manage-api-key), then add it under `search:` in your
-local `config.yaml`:
+[SerpApi's API key page](https://serpapi.com/manage-api-key), then set `SERPAPI_API_KEY` in the
+ignored root `.env` file. Select the provider in `settings/job-search.yaml`:
 
 ```yaml
 search:
   google_jobs_provider: serpapi
-  google_jobs_api_key: "YOUR_SERPAPI_API_KEY"
 ```
 
-Keep the key private. `config.yaml` is Git-ignored; do not put a real key in `config.example.yaml`,
-commit it, or share it in logs or screenshots. See the [configuration reference](./configuration-reference.md).
+Keep the key private. The app reads it from `.env` into its runtime configuration; it is not saved
+to YAML. Do not put a real key in `config.example.yaml`, commit it, or share it in logs or screenshots.
+See the [configuration reference](./configuration-reference.md).
 
 ## 🧭 Search from your profile
 
 When no explicit query is passed, jobbot builds Google search terms from:
 
-1. 🪪 The headline in `data/profile.json`.
+1. 🪪 The headline in `settings/profile.yaml`.
 2. 💼 The first two role titles in the profile's experience.
-3. ⚙️ The additional `search.keywords` in `config.yaml`.
+3. ⚙️ The additional `search.keywords` in `settings/job-search.yaml`.
 
 Repeated terms are deduplicated. The configured location is used unless `-l` overrides it.
 
@@ -59,8 +59,8 @@ is for searching a corpus supplied by its integrator, not a public feed of Googl
 
 | Message or symptom | Check |
 |---|---|
-| ⚠️ Google automated-traffic challenge | Confirm `search.google_jobs_provider: serpapi` is set in `config.yaml`. |
-| 🔑 Key not configured | Add `google_jobs_api_key` under `search:`; do not put it at the YAML root. |
+| ⚠️ Google automated-traffic challenge | Confirm `search.google_jobs_provider: serpapi` is set in `settings/job-search.yaml`. |
+| 🔑 Key not configured | Add `SERPAPI_API_KEY` to the root `.env` file, then restart jobbot. |
 | 🚫 Provider error | Check the key, SerpApi account status, and remaining usage quota. |
 | 🕒 Posted filter not supported | Remove `-t` and retry; this provider does not expose a documented time filter. |
 | 📭 No jobs returned | Confirm the query, location, and profile roles; some results may not have external links. |

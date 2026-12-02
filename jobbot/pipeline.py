@@ -1,12 +1,31 @@
 """Shared steps: tailor a resume for one job, render it, print the report."""
+import datetime
 import json
 
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from . import render, tailor
 
 console = Console()
+
+
+def log(level, message):
+    colors = {
+        "DEBUG": "dim",
+        "INFO": "cyan",
+        "SUCCESS": "green",
+        "WARN": "yellow",
+        "SKIP": "red",
+        "ERROR": "bold red",
+    }
+    label = str(level).upper()
+    line = Text()
+    line.append(datetime.datetime.now().astimezone().strftime("%Y-%m-%d %H:%M:%S"), style="dim")
+    line.append(f" {label:<7}", style=colors.get(label, "white"))
+    line.append(f" {message}", style=colors.get(label, "white"))
+    console.print(line)
 
 
 def report_table(rep, pdf=None):

@@ -200,6 +200,25 @@ class TestGoogleJobSearch(unittest.TestCase):
         ))
         self.assertEqual(apply.call_args.kwargs, {"dry_run": True, "posted": "1h"})
 
+    def test_linkedin_apply_uses_profile_roles_when_search_keywords_are_empty(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        profile = {
+            "headline": "Data Engineer",
+            "experience": [{"title": "Analytics Engineer"}],
+        }
+        session = mock.MagicMock()
+        session.__enter__.return_value = (None, None, None)
+
+        with mock.patch.object(cli["prof"], "load", return_value=profile), \
+             mock.patch.object(cli["ai"], "backend", return_value="api"), \
+             mock.patch.dict(cli["CFG"]["search"], {"keywords": [], "location": ""}), \
+             mock.patch("jobbot.browser.session", return_value=session), \
+             mock.patch("jobbot.platforms.linkedin.apply", return_value=0) as apply:
+            cli["main"](["apply", "linkedin", "--dry-run", "-n", "1"])
+
+        self.assertEqual(apply.call_args.args[3], ["Data Engineer", "Analytics Engineer"])
+
     def test_google_apply_prepares_and_tracks_manual_application(self):
         profile = {"skills": ["Python"]}
         job = {
@@ -277,9 +296,29 @@ class TestGoogleJobSearch(unittest.TestCase):
             count = google_jobs.apply({"skills": []}, ["Java Developer"], "Delhi", 1, dry_run=True)
 
         self.assertEqual(count, 0)
-        self.assertEqual(api_search.call_args.args[:3], (["Java Developer"], "Delhi", 5))
+        self.assertEqual(
+            [call.args[1] for call in api_search.call_args_list],
+            ["Delhi", "Remote"],
+        )
+        self.assertTrue(all(call.args[0] == ["Java Developer"] for call in api_search.call_args_list))
         self.assertEqual(api_search.call_args.kwargs["api_key"], "test-key")
         direct_search.assert_not_called()
+
+    def test_google_searches_home_authorized_countries_and_remote(self):
+        with mock.patch.dict(google_jobs.CFG["search"], {"google_jobs_provider": "direct"}), \
+             mock.patch.dict(google_jobs.CFG, {
+                 "country": {
+                     "home_country": "India",
+                     "search_outside_home_country": True,
+                     "outside_home_work_modes": ["remote"],
+                 },
+                 "visa": {"countries": ["US"]},
+             }), mock.patch.object(
+                 google_jobs.public_search, "google_search", return_value=[],
+             ) as search:
+            google_jobs.apply({"skills": []}, ["Java Developer"], "", 1, dry_run=True)
+
+        self.assertEqual([call.args[1] for call in search.call_args_list], ["India", "US", "Remote"])
 
     def test_apply_command_accepts_google_source_and_limit(self):
         cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"

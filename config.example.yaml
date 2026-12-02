@@ -1,5 +1,5 @@
-# Copy to config.yaml (setup.sh does it) and fill in.
-# Keep this as a safe example file: no API key and no personal data.
+# Safe defaults for the private YAML files generated under settings/ by setup.ps1/setup.sh.
+# Keep API keys and personal information out of this example file.
 
 ai:
   # auto = first one found of: claude, gemini, codex, ollama
@@ -19,24 +19,16 @@ contact:
   links: []                 # e.g. ["linkedin.com/in/you", "github.com/you"], Don't start with "https://www."
 
 resume:
-  target_role: "Backend Engineer"  # default role for `jobbot build`
+  target_role: ""                 # blank uses the imported profile headline
   accent_color: "#1F4E79"   # headings colour; keep it dark for print/ATS
   pages: auto               # auto | 1 | 2
+  one_page_max_experience_years: 7 # used only when pages is auto
   min_score: 90             # tailor loop tries to reach this ATS score
   refine_passes: 2          # extra rewrite passes when below min_score (each ~30-60s)
 
 search:
-  keywords:
-    - "Java Backend Developer"
-    - "Java Developer"
-    - "Backend Engineer"
-    - "Spring Boot Developer"
-    - "Java API Developer"
-    - "Microservices Developer"
-    - "Java Full Stack Developer"
-    - "Java Software Engineer"
-    - "React Developer"
-    - "Java React Developer"
+  # Empty uses role titles from your imported profile; set this to override them.
+  keywords: []
   location: ""
   google_jobs_provider: direct # direct (public page) | serpapi (structured Google Jobs results API)
   google_jobs_api_key: ""      # optional SerpApi key; only search terms/location are sent
@@ -44,34 +36,43 @@ search:
   posted_within: 2d    # 2d means - to search jobs that has been posted within 2 days
   request_timeout_seconds: 20 # per LinkedIn public-search request
   request_retries: 3          # transient timeouts/network errors before skipping the request
+  experience_level: fresher   # fresher | any
   min_required_experience_years: 0
-  max_required_experience_years: 1
-  required_skills_any:
-    - "Java"
-    - "React"
-  exclude_skills:
-    - "Angular"
-    - "AngularJS"
-    - "C#"
-    - ".NET"
-  exclude_companies: []
-
-# Matching is case-insensitive and checks job titles. Don’t add plain C: the current matching treats entries as substrings, so it could exclude unrelated titles containing the letter “c.”
-
+  max_required_experience_years: 1 # fresher mode always caps this at 1 year
   exclude_title_words:
-  - principal
-  - staff
-  - director
-  - architect
-  - senior
-  - lead
-  - manager
-  - vp
-  - .Net
-  - DotNet
-  - C++
-  # Don’t add plain "C" : the current matching treats entries as substrings, so it could exclude unrelated titles containing the letter “c.”
-  - C#
+    - senior
+    - lead
+    - principal
+    - staff
+    - director
+    - architect
+    - manager
+    - head
+    - vp
+  fresher_exclude_title_words:
+    - senior
+    - lead
+    - principal
+    - staff
+    - director
+    - architect
+    - manager
+    - head
+    - vp
+  required_skills_any: []             # optionally require one or more skills for your target roles
+  exclude_skills: []
+  exclude_companies: []
+  employment_types: []                # optionally limit to full-time, contract, internship, etc.
+
+country:
+  home_country: ""
+  search_outside_home_country: true
+  outside_home_work_modes:
+    - remote
+  want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country: false
+
+visa:
+  countries: [] # countries where you already have valid work authorization
   
 apply:
   max_per_run: 5
@@ -91,44 +92,44 @@ answers:
       - total experience
       - years of experience
       - years of work experience
-    answer: "0"
+    answer: "" # set by `jb complete`, or answer from the imported profile
   - match:
       - notice period
-    answer: "15"
+    answer: ""
   - match:
       - current ctc
       - current salary
       - current compensation
-    answer: "0"
+    answer: ""
   - match:
       - expected ctc
       - expected salary
       - expected compensation
       - salary expectation
-    answer: "300000"
+    answer: ""
   - match:
       - authorized to work
       - authorised to work
       - legally
       - work authorization
-    answer: "Yes"
+    answer: ""
   - match:
       - sponsorship
       - visa
-    answer: "No"
+    answer: ""
   - match:
       - relocate
       - relocation
-    answer: "Yes"
+    answer: ""
   - match:
       - commute
       - onsite
       - on-site
       - hybrid
       - work from office
-    answer: "Yes"
+    answer: ""
   - match:
       - immediate joiner
       - join immediately
       - join
-    answer: "Yes"
+    answer: ""

@@ -2,7 +2,10 @@ Attribute VB_Name = "ApplicationHistoryAutoFormatting"
 Option Explicit
 
 Public Sub Auto_Open()
+    Dim openingSheet As Worksheet
+    Set openingSheet = ActiveSheet
     ApplyApplicationHistoryFormatting
+    If Not openingSheet Is Nothing Then openingSheet.Activate
 End Sub
 
 Private Sub ApplyApplicationHistoryFormatting()
@@ -12,11 +15,11 @@ Private Sub ApplyApplicationHistoryFormatting()
     Dim dataRange As Range
     Dim lastRow As Long, lastCol As Long
     Dim dateCol As Long, statusCol As Long, scoreCol As Long, fitCol As Long
-    Dim titleCol As Long, companyCol As Long, urlCol As Long, resumeCol As Long
+    Dim titleCol As Long, companyCol As Long, urlCol As Long, resumeCol As Long, duplicateCol As Long
     Dim noteCol As Long
     Dim colIndex As Long, rowIndex As Long
     Dim scoreCell As Range
-    Dim statusValue As String
+    Dim statusValue As String, duplicateValue As String
     Dim target As String, displayText As String, linkTarget As String
     Dim prevScreenUpdating As Boolean
     Dim prevEnableEvents As Boolean
@@ -39,11 +42,7 @@ Private Sub ApplyApplicationHistoryFormatting()
     If lastCol < 1 Then GoTo Cleanup
 
     Set tableRange = ws.Range(ws.Cells(1, 1), ws.Cells(lastRow, lastCol))
-    ws.Cells.WrapText = True
     tableRange.WrapText = True
-    For colIndex = 1 To lastCol
-        ws.Columns(colIndex).WrapText = True
-    Next colIndex
 
     dateCol = FindHeaderColumn(ws, "date", "when", "applied date")
     statusCol = FindHeaderColumn(ws, "status", "application status")
@@ -54,6 +53,18 @@ Private Sub ApplyApplicationHistoryFormatting()
     urlCol = FindHeaderColumn(ws, "linkedin job", "job link", "job url", "url", "link")
     resumeCol = FindHeaderColumn(ws, "resume pdf", "resume", "cv", "resume file", "resume link")
     noteCol = FindHeaderColumn(ws, "note", "notes", "reason")
+    duplicateCol = FindHeaderColumn(ws, "duplicate job", "duplicate jobs", "duplicate")
+
+    If duplicateCol > 0 Then
+        With ws.Cells(1, duplicateCol)
+            .Interior.Color = RGB(31, 78, 121)
+            .Font.Color = RGB(255, 255, 255)
+            .Font.Bold = True
+            .HorizontalAlignment = xlCenter
+            .WrapText = True
+        End With
+        ws.Columns(duplicateCol).ColumnWidth = 15
+    End If
 
     With tableRange.Borders
         .LineStyle = xlContinuous
@@ -215,6 +226,24 @@ Private Sub ApplyApplicationHistoryFormatting()
             End With
         End If
 
+        If duplicateCol > 0 Then
+            With ws.Cells(rowIndex, duplicateCol)
+                duplicateValue = LCase$(Trim$(CStr(.Value)))
+                .HorizontalAlignment = xlCenter
+                .VerticalAlignment = xlCenter
+                .WrapText = True
+                If duplicateValue = "duplicate" Then
+                    .Interior.Color = RGB(255, 199, 206)
+                    .Font.Color = RGB(156, 0, 6)
+                    .Font.Bold = True
+                ElseIf duplicateValue = "unique" Or duplicateValue = "no" Then
+                    .Interior.Color = RGB(198, 239, 206)
+                    .Font.Color = RGB(0, 97, 0)
+                    .Font.Bold = True
+                End If
+            End With
+        End If
+
         ws.Rows(rowIndex).RowHeight = 45
     Next rowIndex
 
@@ -227,11 +256,6 @@ Private Sub ApplyApplicationHistoryFormatting()
     If urlCol > 0 Then ws.Columns(urlCol).ColumnWidth = 20
     If resumeCol > 0 Then ws.Columns(resumeCol).ColumnWidth = 26
     If noteCol > 0 Then ws.Columns(noteCol).ColumnWidth = 17
-
-    For colIndex = 1 To lastCol
-        ws.Columns(colIndex).WrapText = True
-    Next colIndex
-    ws.Cells.WrapText = True
 
     If Not ThisWorkbook.Windows(1) Is Nothing Then
         If ThisWorkbook.Windows(1).View = xlNormalView Then

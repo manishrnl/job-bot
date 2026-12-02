@@ -106,6 +106,42 @@ def _company_name(value):
     return str(value or "").strip()
 
 
+def _company_job_id(posting):
+    identifier = posting.get("identifier")
+    if isinstance(identifier, dict):
+        return str(identifier.get("value") or "").strip()
+    return str(identifier or "").strip()
+
+
+def _job_location(posting):
+    if "telecommute" in str(posting.get("jobLocationType") or "").lower():
+        return "Remote"
+    locations = posting.get("jobLocation") or []
+    if isinstance(locations, dict):
+        locations = [locations]
+    parts = []
+    for location in locations:
+        address = location.get("address", {}) if isinstance(location, dict) else {}
+        if not isinstance(address, dict):
+            continue
+        country = address.get("addressCountry") or ""
+        if isinstance(country, dict):
+            country = country.get("name") or country.get("alternateName") or ""
+        parts.extend(
+            str(value).strip()
+            for value in (address.get("addressLocality"), address.get("addressRegion"), country)
+            if value
+        )
+    return ", ".join(dict.fromkeys(parts))
+
+
+def _job_employment_type(posting):
+    value = posting.get("employmentType") or ""
+    if isinstance(value, list):
+        return ", ".join(str(item).strip() for item in value if str(item).strip())
+    return str(value).strip()
+
+
 def _fetch_html(url):
     request = urllib.request.Request(url, headers={
         "User-Agent": ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -138,6 +174,7 @@ def _extract_linkedin(url):
             "title": title,
             "company": company,
             "jd": job["jd"],
+            "employment_type": job.get("employment_type", ""),
         }
     return None
 
@@ -154,6 +191,9 @@ def extract(url):
     title = ""
     company = ""
     description = ""
+    company_job_id = ""
+    location = ""
+    employment_type = ""
     for script in parser.jsonld:
         try:
             data = json.loads(script)
@@ -164,6 +204,9 @@ def extract(url):
             title = _plain_text(posting.get("title"))
             company = _company_name(posting.get("hiringOrganization"))
             description = _plain_text(posting.get("description"))
+            company_job_id = _company_job_id(posting)
+            location = _job_location(posting)
+            employment_type = _job_employment_type(posting)
             if title and company and description:
                 break
 
@@ -179,4 +222,12 @@ def extract(url):
             "Could not extract a full job description from this URL. "
             "The site may require login or block automated access; pass --jd with a text file instead."
         )
-    return {"url": final_url, "title": title, "company": company, "jd": description}
+    return {
+        "url": final_url,
+        "title": title,
+        "company": company,
+        "jd": description,
+        "company_job_id": company_job_id,
+        "location": location or _plain_text(parser.meta.get("job:location")),
+        "employment_type": employment_type,
+    }

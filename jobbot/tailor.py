@@ -35,17 +35,17 @@ IMPACT:
 - Projects: include exactly 3 factual bullets per project: what it does, how it was built (name the tech stack),
   and its measurable impact or other verified result. Put the tech stack in a bullet as well as the tech field.
   Never invent an impact when the PROFILE does not provide one.
-- Summary: 2-3 sentences, no "I", core stack and one standout result. Never infer or calculate years of experience
-  from dates. Only state professional tenure when the PROFILE explicitly verifies it.
-- For a fresher/entry-level profile, say "Fresher" or "Entry-level" and describe independent work, open source,
-  internships, and personal projects as hands-on/project experience, never as years of professional experience.
+- Summary: 2-3 sentences, no "I", core strengths and the strongest verified result when available.
+  Never infer or calculate years of professional experience from dates.
+- Describe internships, academic work, open source, and personal projects accurately; do not present them as
+  full-time professional tenure. Use a seniority label only when the PROFILE explicitly supports it.
 - Skills: 3-6 categories, JD-relevant first, max ~25 items total.
 - Certifications: use PROFILE.certification_details for the verified course focus and stack; put JD-relevant covered tools first.
 LENGTH BUDGET (hard limits; the PDF is A4 and must not spill a few lines onto an extra page):
-- Target: {CFG['resume'].get('pages', 'auto')} page(s) (auto = exactly ONE page under 7 years of experience, else max 2).
-- One page = at most ~430 words in total: summary <= 50 words, skills <= 5 lines,
-  12-15 experience bullets in total (most recent role 4-5, older roles 2-3), projects max 2 with 3 concise bullets each,
-  education 1 line per degree, certifications/achievements max 3 items on one line each.
+- Target: {CFG['resume'].get('pages', 'auto')} page(s) (auto = one page through
+  {CFG['resume'].get('one_page_max_experience_years', 7)} years of experience, otherwise up to two).
+- Fit the configured page target while keeping detail proportional to the candidate's experience and role.
+  Prioritize recent, relevant work; shorten older or less relevant entries before removing strong evidence.
 - Every bullet <= 2 printed lines (<= 28 words). Prefer cutting a weak bullet over shortening every bullet.
 - Leave out empty sections entirely (no heading with nothing under it).
 - Locations short, max 3 words: "Noida, India", "Remote", "Los Angeles, USA". Title/company/location/dates
@@ -57,8 +57,8 @@ SOUND HUMAN (must pass AI-text detectors and a skeptical recruiter):
 - No em dashes. No "not only X but also Y". No rule-of-three adjective lists. No buzzword summaries."""
 
 
-RECRUITER = """You are a senior technical recruiter (10+ years hiring engineers in India and the US) who
-also writes resumes. Review the profile the way you screen candidates: a 7-second scan of headline, latest
+RECRUITER = """You are an experienced technical recruiter who also writes resumes. Review the profile the way
+you screen candidates: a 7-second scan of headline, latest
 title, stack and numbers, then an ATS keyword check. Write the resume that would pass both: the strongest true
 story for THIS job, most relevant work first, nothing a hiring manager would roll their eyes at."""
 
@@ -70,6 +70,44 @@ _EXPERIENCE_DURATION = re.compile(
     r"(?:(?:professional|full[- ]time|work)\s+)?experience\b"
     r"|\bexperience\s+(?:of|for)\s+\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)\b"
     r"|\b\d+(?:\.\d+)?\s*\+?\s*(?:years?|yrs?)[’']\s+experience\b",
+    re.I,
+)
+_FRESHER_ROLE = re.compile(
+    r"\b(?:freshers?|fresh graduates?|entry[- ]level|graduates?|new graduates?|recent graduates?|graduate trainee|campus hire)\b"
+    r"|\bno (?:prior |previous |professional |work )?experience (?:is )?"
+    r"(?:required|needed|necessary)\b|\bexperience not required\b",
+    re.I,
+)
+_LOCAL_PRESENCE_REQUIREMENTS = (
+    re.compile(
+        r"\b(?:must|need to|have to|required to|expected to|should)\s+"
+        r"(?:currently\s+)?(?:be\s+)?(?:based|located|resident|living|residing)\s+"
+        r"(?:in|within|from)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:must|need to|have to|required to|expected to|should)\s+"
+        r"(?:currently\s+)?(?:live|reside|relocate|move)\s+(?:in|within|to)\b",
+        re.I,
+    ),
+    re.compile(r"\brelocation\s+(?:is\s+)?required\b", re.I),
+    re.compile(r"\b(?:residents?|citizens?)\s+of\b.{0,60}\b(?:only|required)\b", re.I),
+    re.compile(
+        r"\b(?:candidates|applicants)\b.{0,40}\b(?:must|required|need to|should|only)\b"
+        r".{0,35}\b(?:based|located|live|reside)\s+(?:in|within)\b",
+        re.I,
+    ),
+    re.compile(
+        r"\b(?:candidates|applicants)\s+(?:who\s+are\s+)?(?:based|located|living|residing)\s+"
+        r"(?:in|within)\b.{0,30}\b(?:only|required)\b",
+        re.I,
+    ),
+    re.compile(r"\b(?:residents?|citizens?)\s+only\b", re.I),
+)
+_LOCAL_WORK_AUTH_REQUIREMENT = re.compile(
+    r"\b(?:work authorization|authori[sz]ed to work|eligible to work|visa sponsorship)\b"
+    r".{0,45}\b(?:required|needed|mandatory|not available|not offered)\b"
+    r"|\bno (?:visa )?sponsorship\b",
     re.I,
 )
 
@@ -134,7 +172,10 @@ def experience_gate(profile, jd):
     text = compact_jd(jd, 4000).lower()
     settings = CFG["search"]
     min_required_years = int(settings["min_required_experience_years"])
-    max_required_years = int(settings["max_required_experience_years"])
+    max_setting = settings.get("max_required_experience_years")
+    max_required_years = int(max_setting) if max_setting is not None else None
+    if str(settings.get("experience_level", "")).lower() == "fresher":
+        max_required_years = min(max_required_years, 1) if max_required_years is not None else 1
     if not text:
         return (100, "no experience requirement found") if min_required_years == 0 else (
             0, "experience requirement not found"
@@ -178,13 +219,15 @@ def experience_gate(profile, jd):
 
     outside_range = [
         (low, high) for low, high in requirements
-        if low < min_required_years or high > max_required_years
+        if low < min_required_years or (
+            max_required_years is not None and high > max_required_years
+        )
     ]
     if outside_range:
         low, high = outside_range[0]
         if high == float("inf"):
             return 0, f"requires {low:g}+ years"
-        if high > max_required_years:
+        if max_required_years is not None and high > max_required_years:
             if low == high:
                 return 0, f"requires {low:g} years"
             return 0, f"experience range exceeds {max_required_years} years"
@@ -194,13 +237,24 @@ def experience_gate(profile, jd):
 
 def _contains_term(text, term):
     term = str(term).strip().lower()
-    return bool(term and re.search(r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])", text))
+    return bool(term and re.search(
+        r"(?<![a-z0-9])" + re.escape(term) + r"(?![a-z0-9])",
+        str(text or "").lower(),
+    ))
 
 
-def search_criteria_gate(title, jd):
+def search_criteria_gate(title, jd, location="", search_location="", employment_type=""):
     """Apply configured role-stack and experience filters to a job's title and description."""
     settings = CFG["search"]
     text = f"{title}\n{compact_jd(jd, 4000)}".lower()
+
+    for word in settings.get("exclude_title_words") or []:
+        if _contains_term(title, word):
+            return 0, f"excluded title term: {word}"
+    if str(settings.get("experience_level", "")).lower() == "fresher":
+        for word in settings.get("fresher_exclude_title_words") or []:
+            if _contains_term(title, word):
+                return 0, f"seniority not suitable for fresher search: {word}"
 
     excluded = [str(skill) for skill in settings.get("exclude_skills") or []]
     for skill in excluded:
@@ -211,12 +265,343 @@ def search_criteria_gate(title, jd):
     if required and not any(_contains_term(text, skill) for skill in required):
         return 0, "missing required skills: " + " or ".join(required)
 
-    return experience_gate({}, jd)
+    employment_result = employment_type_gate(jd, employment_type)
+    if employment_result[0] == 0:
+        return employment_result
+
+    experience_result = experience_gate({}, jd)
+    if experience_result[0] == 0:
+        return experience_result
+    if (
+        str(settings.get("experience_level", "")).lower() == "fresher"
+        and experience_result[1] == "no experience requirement found"
+        and not _FRESHER_ROLE.search(f"{title}\n{compact_jd(jd, 4000)}")
+    ):
+        return 0, "job is not explicitly identified as a fresher or entry-level role"
+
+    location_result = location_criteria_gate(jd, location, search_location)
+    if location_result[0] == 0 or location_result[1] != "location within home country":
+        return location_result
+    return experience_result
 
 
-def fit_check(profile, jd, title=""):
+_EMPLOYMENT_TYPE_ALIASES = {
+    "full-time": ("full-time", "full time", "fulltime", "full_time", "permanent", "regular"),
+    "part-time": ("part-time", "part time", "parttime", "part_time"),
+    "contract": ("contract", "contractor", "fixed term", "fixed-term", "fixed_term"),
+    "internship": ("internship", "intern"),
+    "temporary": ("temporary", "temp role"),
+    "apprenticeship": ("apprenticeship", "apprentice"),
+    "freelance": ("freelance", "freelancer"),
+}
+
+
+def employment_type_gate(jd, employment_type=""):
+    allowed = CFG.get("search", {}).get("employment_types") or []
+    if isinstance(allowed, str):
+        allowed = [allowed]
+    if not allowed:
+        return 100, "employment type not restricted"
+
+    text = f"{employment_type}\n{jd}".lower()
+    detected = set()
+    for kind, aliases in _EMPLOYMENT_TYPE_ALIASES.items():
+        if any(_contains_term(text, alias) for alias in aliases):
+            detected.add(kind)
+    accepted = set()
+    for value in allowed:
+        normalized = str(value).strip().lower().replace("_", "-")
+        for kind, aliases in _EMPLOYMENT_TYPE_ALIASES.items():
+            if normalized == kind or normalized in aliases:
+                accepted.add(kind)
+    if not accepted:
+        raise ValueError(f"Unsupported search.employment_types value: {', '.join(map(str, allowed))}")
+    if detected & accepted:
+        return 100, "employment type matches configuration"
+    return 0, "job employment type is missing or not selected"
+
+
+_COUNTRY_ALIASES = {
+    "india": ("india",),
+    "united states": ("united states of america", "united states", "usa", "u s", "us"),
+    "australia": ("australia",),
+    "canada": ("canada",),
+    "united kingdom": ("united kingdom", "great britain", "uk", "england", "scotland", "wales"),
+    "new zealand": ("new zealand",),
+    "singapore": ("singapore",),
+    "germany": ("germany",),
+    "france": ("france",),
+    "ireland": ("ireland",),
+    "netherlands": ("netherlands", "the netherlands", "holland"),
+    "japan": ("japan",),
+    "united arab emirates": ("united arab emirates", "uae"),
+    "saudi arabia": ("saudi arabia",),
+}
+
+
+def _canonical_country(value):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(value or "").lower()).strip()
+    for country, aliases in _COUNTRY_ALIASES.items():
+        if normalized == country or normalized in aliases:
+            return country
+    return normalized
+
+
+def _country_in_text(value, candidates):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(value or "").lower())
+    for country in candidates:
+        canonical = _canonical_country(country)
+        aliases = _COUNTRY_ALIASES.get(canonical, (canonical,))
+        for alias in aliases:
+            words = re.sub(r"[^a-z0-9]+", " ", alias).strip()
+            if words and re.search(r"(?<![a-z0-9])" + re.escape(words) + r"(?![a-z0-9])", normalized):
+                return canonical
+    return ""
+
+
+def _remote_work_modes(text):
+    normalized = str(text or "").lower()
+    normalized = re.sub(
+        r"\b(?:not\s+(?:a\s+)?|no\s+|non[- ]|isn['’]?t\s+(?:a\s+)?|is not\s+(?:a\s+)?)remote\b",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(
+        r"\bremote\b.{0,35}\b(?:not available|not offered|unavailable|not permitted)\b",
+        " ",
+        normalized,
+    )
+    modes = set()
+    if re.search(r"\bremote\b|\bwork from anywhere\b|\bfully distributed\b", normalized):
+        modes.add("remote")
+    if re.search(r"\bhybrid\b", normalized):
+        modes.add("hybrid")
+    return modes
+
+
+def _country_regex(country):
+    aliases = _COUNTRY_ALIASES.get(country, (country,))
+    alternatives = sorted(
+        {
+            r"\s+".join(re.escape(word) for word in re.sub(r"[^a-z0-9]+", " ", alias.lower()).split())
+            for alias in aliases
+            if alias
+        },
+        key=len,
+        reverse=True,
+    )
+    return r"(?:" + "|".join(alternatives) + r")" if alternatives else ""
+
+
+def _requires_local_presence(text, country=""):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(text or "").lower())
+    normalized = re.sub(
+        r"\b(?:not|never)\s+(?:required|expected|necessary)\s+to\s+"
+        r"(?:be\s+)?(?:based|located|resident|living|residing|live|reside|relocate|move)\s+"
+        r"(?:in|within|from|to)\b",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(
+        r"\bno\s+(?:need|requirement)\s+to\s+"
+        r"(?:be\s+)?(?:based|located|resident|living|residing|live|reside|relocate|move)\s+"
+        r"(?:in|within|from|to)\b",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(r"\bnot\s+(?:restricted|limited)\s+to\b", " ", normalized)
+    if any(pattern.search(normalized) for pattern in _LOCAL_PRESENCE_REQUIREMENTS):
+        return True
+
+    countries = (country,) if country else _COUNTRY_ALIASES
+    for candidate_country in countries:
+        country_pattern = _country_regex(candidate_country)
+        if not country_pattern:
+            continue
+        country_scoped_remote = re.compile(
+            r"\b(?:remote|telecommute|work remotely)\b.{0,45}\b"
+            r"(?:only\s+(?:in|within|from)\s+|restricted\s+to\s+|limited\s+to\s+|"
+            r"within\s+|in\s+|from\s+)(?:the\s+)?"
+            + country_pattern
+            + r"(?![a-z0-9])",
+            re.I,
+        )
+        country_only_applicants = re.compile(
+            r"\b(?:"
+            + country_pattern
+            + r"\s+(?:based\s+)?(?:candidates|applicants|residents|citizens)\b"
+            + r"|(?:for|to)\s+(?:the\s+)?"
+            + country_pattern
+            + r"\s+(?:based\s+)?(?:candidates|applicants)\b)"
+            r".{0,30}\b(?:only|restricted|eligible|required)\b"
+            r"|\b(?:only|restricted|limited)\s+(?:to\s+|for\s+)?(?:candidates|applicants)\b"
+            r".{0,35}\b(?:in|from|within)\s+(?:the\s+)?"
+            + country_pattern
+            + r"(?![a-z0-9])",
+            re.I,
+        )
+        country_based_applicants = re.compile(
+            r"\b(?:for|to)\s+(?:the\s+)?"
+            + country_pattern
+            + r"\s+(?:based\s+)?(?:candidates|applicants)\b",
+            re.I,
+        )
+        country_restricted_applicants = re.compile(
+            r"\b(?:only|restricted|limited)\s+(?:the\s+)?"
+            + country_pattern
+            + r"\s+(?:based\s+)?(?:candidates|applicants|residents|citizens)\b",
+            re.I,
+        )
+        country_limited_remote = re.compile(
+            r"\b(?:remote|telecommute|work remotely)\b.{0,45}\b(?:the\s+)?"
+            + country_pattern
+            + r"\b.{0,20}\b(?:only|restricted|limited)\b",
+            re.I,
+        )
+        if (
+            country_scoped_remote.search(normalized)
+            or country_only_applicants.search(normalized)
+            or country_based_applicants.search(normalized)
+            or country_restricted_applicants.search(normalized)
+            or country_limited_remote.search(normalized)
+        ):
+            return True
+    return False
+
+
+def _requires_local_work_authorization(text, country=""):
+    normalized = re.sub(r"[^a-z0-9]+", " ", str(text or "").lower())
+    normalized = re.sub(
+        r"\b(?:work authorization|authori[sz]ed to work|eligible to work|visa sponsorship)\b"
+        r".{0,45}\bnot\s+(?:required|needed|mandatory)\b",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(
+        r"\b(?:not|never)\s+(?:required|needed|mandatory)\s+to\s+"
+        r"(?:be\s+)?(?:authorized|authorised|eligible|permitted)\s+to\s+work\b",
+        " ",
+        normalized,
+    )
+    normalized = re.sub(
+        r"\bno\s+(?:work authorization|visa|work permit)\b.{0,30}\b(?:required|needed)\b"
+        r"|\b(?:work visa|work permit)\b.{0,30}\bnot\s+(?:required|needed|mandatory)\b",
+        " ",
+        normalized,
+    )
+    country_pattern = _country_regex(country)
+    if not country_pattern:
+        return bool(
+            _LOCAL_WORK_AUTH_REQUIREMENT.search(normalized)
+            or re.search(
+                r"\b(?:must|need to|required to|have to)\s+(?:be\s+)?"
+                r"(?:authorized|authorised|eligible|permitted)\s+to\s+work\b",
+                normalized,
+            )
+        )
+
+    country_term = r"(?<![a-z0-9])(?:the\s+)?" + country_pattern + r"(?![a-z0-9])"
+    requirements = (
+        rf"\b(?:authorized|authorised|eligible|permitted)\s+to\s+work\s+(?:in|within)\s+{country_term}",
+        rf"\bwork\s+authorization\s+(?:in|for)\s+{country_term}\s+(?:is\s+)?(?:required|needed|mandatory)\b",
+        rf"\b(?:visa|work permit)\s+(?:for|in)\s+{country_term}\s+(?:is\s+)?(?:required|needed|mandatory)\b",
+        rf"\b{country_term}\s+(?:work authorization|work eligibility)\b.{0,30}"
+        rf"\b(?:required|needed|mandatory)\b",
+        r"\b(?:must|need to|required to)\s+(?:have|hold)\s+(?:a\s+)?(?:valid\s+)?"
+        r"(?:work authorization|work visa|work permit)\b",
+    )
+    return (
+        bool(_LOCAL_WORK_AUTH_REQUIREMENT.search(normalized))
+        or any(re.search(pattern, normalized) for pattern in requirements)
+    )
+
+
+def location_criteria_gate(jd, location="", search_location=""):
+    """Keep foreign jobs only when their location, work mode, and authorization fit settings."""
+    settings = CFG.get("search") or {}
+    country = CFG.get("country") or {}
+    home_country = _canonical_country(country.get("home_country"))
+    relocation_allowed = bool(
+        country.get("want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country", False)
+    )
+    configured_visas = (CFG.get("visa") or {}).get("countries") or []
+    if isinstance(configured_visas, str):
+        configured_visas = [configured_visas]
+    visa_countries = {_canonical_country(value) for value in configured_visas if str(value).strip()}
+
+    possible_countries = {home_country, *visa_countries, *_COUNTRY_ALIASES.keys()}
+    job_country = (_country_in_text(location, possible_countries)
+                   or _country_in_text(search_location, possible_countries))
+    job_text = f"{location}\n{jd}"
+
+    if not job_country:
+        if not country.get("search_outside_home_country"):
+            if not home_country:
+                return 0, "job country is unknown"
+            if settings.get("remote_only") or home_country not in visa_countries:
+                if "remote" not in _remote_work_modes(job_text):
+                    return 0, "no work authorization configured; only explicitly remote roles are eligible"
+            if home_country not in visa_countries and (
+                _requires_local_presence(job_text)
+                or _requires_local_work_authorization(job_text, home_country)
+            ):
+                return 0, "remote role requires local residence or work authorization"
+            return 100, "location within home country"
+        if settings.get("remote_only") and "remote" not in _remote_work_modes(job_text):
+            return 0, "job country is unknown and remote work is not explicit"
+        configured_modes = country.get("outside_home_work_modes") or ["remote"]
+        if isinstance(configured_modes, str):
+            configured_modes = [configured_modes]
+        allowed_modes = {str(mode).strip().lower() for mode in configured_modes}
+        found_modes = _remote_work_modes(job_text)
+        if not (allowed_modes & found_modes):
+            return 0, "job country is unknown and the configured remote work mode is not explicit"
+        if _requires_local_presence(job_text):
+            if not relocation_allowed:
+                return 0, "job requires local residence or relocation"
+            return 0, "job country is unknown; work authorization cannot be verified"
+        if _requires_local_work_authorization(job_text):
+            return 0, "job requires country-specific work authorization that is not configured"
+        return 100, "remote role has no detected local-residence requirement"
+
+    if job_country == home_country:
+        if settings.get("remote_only") or job_country not in visa_countries:
+            if "remote" not in _remote_work_modes(job_text):
+                return 0, "no work authorization configured; only explicitly remote roles are eligible"
+        if job_country not in visa_countries and (
+            _requires_local_presence(job_text, job_country)
+            or _requires_local_work_authorization(job_text, job_country)
+        ):
+            return 0, "remote role requires local residence or work authorization"
+        return 100, "location within home country"
+
+    if not country.get("search_outside_home_country"):
+        return 0, f"outside-country search is disabled ({job_country})"
+
+    configured_modes = country.get("outside_home_work_modes") or ["remote"]
+    if isinstance(configured_modes, str):
+        configured_modes = [configured_modes]
+    allowed_modes = {str(mode).strip().lower() for mode in configured_modes}
+    found_modes = _remote_work_modes(job_text)
+    if not (allowed_modes & found_modes):
+        return 0, "outside-country job is not in an allowed remote/hybrid mode"
+
+    if _requires_local_presence(job_text, job_country):
+        if not relocation_allowed:
+            return 0, "job requires local residence or relocation"
+        if job_country not in visa_countries:
+            return 0, f"no work authorization configured for {job_country}"
+    if _requires_local_work_authorization(job_text, job_country) and job_country not in visa_countries:
+        return 0, f"no work authorization configured for {job_country}"
+
+    return 100, "remote work mode matches configuration"
+
+
+def fit_check(
+    profile, jd, title="", location="", search_location="", employment_type="",
+):
     """Fast small-model screen (~5s) so we don't spend a full tailoring run on a job you can't get."""
-    gate = search_criteria_gate(title, jd)
+    gate = search_criteria_gate(title, jd, location, search_location, employment_type)
     if gate[0] == 0:
         return gate
 

@@ -15,8 +15,8 @@ from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
 
 from .. import answers, ats, coverletter, formfill, render, tailor, tracker
 from ..browser import pause
-from ..config import CFG, DATA
-from ..pipeline import console, report_table
+from ..config import CFG, DATA, search_locations
+from ..pipeline import console, log, report_table
 from . import linkedin_public
 
 BASE = "https://www.linkedin.com"
@@ -36,10 +36,12 @@ def ensure_login(page, force=False):
     page.goto(f"{BASE}/login", wait_until="domcontentloaded")
     console.print("[yellow]LinkedIn session missing/expired. Log in in the browser window; "
                   "I'll continue automatically (session is saved for next time).[/]")
-    for _ in range(300):
+    for second in range(300):
         if "/feed" in page.url or ("/login" not in page.url and "checkpoint" not in page.url and has_session(page.context)):
             console.print("[green]Logged in.[/]")
             return
+        if second and second % 30 == 0:
+            log("INFO", f"Waiting for LinkedIn login ({second}s elapsed)")
         time.sleep(1)
     raise SystemExit("Timed out waiting for LinkedIn login.")
 
@@ -47,9 +49,8 @@ def ensure_login(page, force=False):
 # ---------- discover + cheap filters ----------
 
 def discover(profile, keywords, location, want, manual_only=False):
-    s, a = CFG["search"], CFG["apply"]
-    excl_words = [w.lower() for w in s.get("exclude_title_words") or []]
-    excl_cos = [c.lower() for c in s.get("exclude_companies") or []]
+    excl_cos = [c.lower() for c in CFG["search"].get("exclude_companies") or []]
+    a = CFG["apply"]
     min_overlap = a.get("min_skill_overlap", 3)
     ids = set()
 
@@ -57,22 +58,26 @@ def discover(profile, keywords, location, want, manual_only=False):
         statuses = tuple(status for status in tracker.FINAL if status != "external")
         return jid in ids or tracker.seen(P, jid, statuses=statuses)
 
-    for kw in keywords:
-        console.rule(f"[bold]LinkedIn: {kw} / {location}")
-        batch = []
-        for job in linkedin_public.search(kw, location, want, skip=skip,
-                                          easy_apply_only=False):
-            ids.add(job["id"])
-            title, company = job["title"].lower(), job["company"].lower()
-            if any(word in title for word in excl_words) or any(name in company for name in excl_cos):
-                console.print(f"[dim]  skip (excluded): {job['title']} @ {job['company']}[/]")
-                tracker.record(P, job["id"], job["title"], job["company"], job["url"], "excluded")
-                continue
-            batch.append(job)
-            if len(batch) >= 8:
-                yield from _detail_filter(profile, batch, min_overlap, manual_only)
-                batch = []
-        yield from _detail_filter(profile, batch, min_overlap, manual_only)
+    for search_location in search_locations(location):
+        for kw in keywords:
+            log("INFO", f"Searching LinkedIn | role={kw} | location={search_location or 'anywhere'}")
+            batch = []
+            for job in linkedin_public.search(kw, search_location, want, skip=skip,
+                                              easy_apply_only=False):
+                if job["id"] in ids:
+                    continue
+                ids.add(job["id"])
+                job["_search_location"] = search_location
+                company = job["company"].lower()
+                if any(name in company for name in excl_cos):
+                    log("SKIP", f"excluded company: {job['title']} @ {job['company']}")
+                    tracker.record(P, job["id"], job["title"], job["company"], job["url"], "excluded")
+                    continue
+                batch.append(job)
+                if len(batch) >= 8:
+                    yield from _detail_filter(profile, batch, min_overlap, manual_only)
+                    batch = []
+            yield from _detail_filter(profile, batch, min_overlap, manual_only)
 
 
 def _detail_filter(profile, batch, min_overlap, manual_only=False):
@@ -81,16 +86,19 @@ def _detail_filter(profile, batch, min_overlap, manual_only=False):
         if manual_only and job["easy_apply"] is not False:
             continue
         if len(job["jd"]) < 100:
-            console.print(f"[dim]  skip (no description): {job['title']}[/]")
+            log("SKIP", f"no job description: {job['title']}")
             continue
-        eligible, reason = tailor.search_criteria_gate(job["title"], job["jd"])
+        eligible, reason = tailor.search_criteria_gate(
+            job["title"], job["jd"], job.get("location", ""), job.get("_search_location", ""),
+            job.get("employment_type", ""),
+        )
         if eligible < 100:
-            console.print(f"[dim]  skip ({reason}): {job['title']} @ {job['company']}[/]")
+            log("SKIP", f"{reason}: {job['title']} @ {job['company']}")
             tracker.record(*rec, "excluded", note=reason)
             continue
         overlap = ats.quick_match(profile, job["jd"])
         if len(overlap) < min_overlap:
-            console.print(f"[dim]  skip ({len(overlap)} skills match): {job['title']} @ {job['company']}[/]")
+            log("SKIP", f"only {len(overlap)} skills match: {job['title']} @ {job['company']}")
             tracker.record(*rec, "low_match", note=f"skill overlap {len(overlap)}")
             continue
         yield job
@@ -99,12 +107,18 @@ def _detail_filter(profile, batch, min_overlap, manual_only=False):
 # ---------- AI worker (runs in a thread) ----------
 
 def prepare(profile, job, include_cover_letter=True):
-    fit, reason = tailor.fit_check(profile, job["jd"], job["title"])
+    log("INFO", f"Checking fit: {job['title']} @ {job['company']}")
+    fit, reason = tailor.fit_check(
+        profile, job["jd"], job["title"], job.get("location", ""),
+        job.get("_search_location", ""), job.get("employment_type", ""),
+    )
     job.update(fit=fit, fit_reason=reason)
     if fit < CFG["apply"].get("min_fit", 55):
         return job
+    log("INFO", f"Tailoring resume: {job['title']} @ {job['company']}")
     job["resume"], job["report"] = tailor.tailor(profile, job["jd"], job["title"], job["company"])
     if include_cover_letter:
+        log("INFO", f"Writing cover letter: {job['title']} @ {job['company']}")
         job["cover_letter"] = coverletter.write(profile, job["jd"], job["title"], job["company"])
     return job
 
@@ -122,16 +136,16 @@ def prepare_manual(profile, keywords, location, limit):
         except Exception as exc:
             note = str(exc).splitlines()[0][:150]
             tracker.record(*rec, "error", note=note)
-            console.print(f"[red]  resume generation failed for {job['title']}: {note}[/]")
+            log("ERROR", f"resume generation failed for {job['title']}: {note}")
             continue
         if "resume" not in job:
             tracker.record(*rec, "low_fit", note=job["fit_reason"], fit=job["fit"])
-            console.print(f"[yellow]  skipped {job['title']}: {job['fit_reason']}[/]")
+            log("SKIP", f"{job['title']}: {job['fit_reason']}")
             continue
         rep = job["report"]
         if rep["score"] < CFG["apply"].get("min_match_score", 65):
             tracker.record(*rec, "low_match", rep["score"], fit=job["fit"])
-            console.print(f"[yellow]  skipped {job['title']}: ATS score {rep['score']} below threshold[/]")
+            log("SKIP", f"{job['title']}: ATS score {rep['score']} below threshold")
             continue
 
         pdf = render.save(job["resume"], job["company"] or job["title"])
@@ -141,7 +155,7 @@ def prepare_manual(profile, keywords, location, limit):
         report_table(rep, pdf)
         tracker.record(*rec, "apply_manually", rep["score"], pdf,
                        "Offsite application; apply on the company website.", fit=job["fit"])
-        console.print(f"[green]Resume ready for manual application:[/] {pdf}")
+        log("SUCCESS", f"Resume ready for manual application: {pdf}")
         ready += 1
     return ready
 
@@ -351,12 +365,14 @@ def apply_job(pw, page, profile, job, dry_run):
     job["cover_letter_pdf"] = cover_pdf
     answers.set_context(profile, job["title"], job["company"], job["jd"])
 
+    log("INFO", f"Opening LinkedIn job page: {job['title']}")
     page.goto(job["url"], wait_until="domcontentloaded")
     if "/login" in page.url or "authwall" in page.url:
         ensure_login(page, force=True)
         page.goto(job["url"], wait_until="domcontentloaded")
     btn = page.locator(EASY_APPLY).first
     try:
+        log("DEBUG", "Waiting up to 8s for the Easy Apply button")
         btn.wait_for(timeout=8000)
     except Exception:
         body = page.locator("main").first.inner_text() if page.locator("main").count() else ""
@@ -401,52 +417,77 @@ def apply_job(pw, page, profile, job, dry_run):
 # ---------- orchestration ----------
 
 def apply(pw, page, profile, keywords, location, limit, dry_run=False):
+    started = time.monotonic()
+    with tracker.batch_excel_updates():
+        result = _apply(pw, page, profile, keywords, location, limit, dry_run)
+        log("INFO", "Synchronizing application history to Excel")
+    log("SUCCESS", f"Excel history synchronized; total elapsed {(time.monotonic() - started) / 60:.1f} min")
+    return result
+
+
+def _apply(pw, page, profile, keywords, location, limit, dry_run=False):
     ensure_login(page)
     a = CFG["apply"]
     workers = int(a.get("parallel_resumes", 3))
     lo, hi = a.get("delay_seconds", [20, 45])
+    ai_timeout = CFG["ai"].get("timeout", 300)
     jobs = discover(profile, keywords, location, want=max(limit * 10, 100))
     pool = ThreadPoolExecutor(workers)
     pending, done, completed, next_ok = set(), 0, 0, 0.0
+    pending_titles = {}
     tally = {}
+    t0 = time.monotonic()
 
     def refill():
-        while len(pending) < workers * 2:
+        capacity = min(workers * 2, max(0, limit - completed))
+        while completed < limit and len(pending) < capacity:
             job = next(jobs, None)
             if job is None:
                 return
-            console.print(f"[dim]  queued: {job['title']} @ {job['company']}[/]")
-            pending.add(pool.submit(prepare, profile, job))
+            log("DEBUG", f"Queued: {job['title']} @ {job['company']}")
+            future = pool.submit(prepare, profile, job)
+            pending.add(future)
+            pending_titles[future] = f"{job['title']} @ {job['company']}"
 
-    t0 = time.time()
+    log("INFO", f"LinkedIn apply started | limit={limit} | workers={workers} | "
+        f"AI timeout={ai_timeout}s per call")
     refill()
     try:
         while pending and completed < limit:
-            finished, _ = wait(pending, return_when=FIRST_COMPLETED)
+            finished, _ = wait(pending, timeout=30, return_when=FIRST_COMPLETED)
+            if not finished:
+                elapsed = int(time.monotonic() - t0)
+                log("INFO", f"Still working on {len(pending)} candidate(s) after {elapsed}s: "
+                    f"{'; '.join(pending_titles.values())[:300]}. "
+                    f"AI timeout is {ai_timeout}s per call.")
+                continue
             for fut in finished:
                 pending.discard(fut)
+                pending_titles.pop(fut, None)
                 try:
                     job = fut.result()
                 except Exception as e:
-                    console.print(f"[red]  AI error: {str(e)[:120]}[/]")
+                    log("ERROR", f"AI preparation failed: {str(e).splitlines()[0][:150]}")
                     continue
                 rec = (P, job["id"], job["title"], job["company"], job["url"])
-                console.print(f"\n[bold]{job['title']}[/] @ {job['company']}  [dim]{job['url']}[/]")
+                log("INFO", f"Candidate ready: {job['title']} @ {job['company']}")
                 if "resume" not in job:
-                    console.print(f"  [yellow]fit {job['fit']}: {job['fit_reason']} -> skip[/]")
+                    log("SKIP", f"fit {job['fit']}: {job['fit_reason']}")
                     tracker.record(*rec, "low_fit", note=job["fit_reason"], fit=job["fit"])
                     tally["low_fit"] = tally.get("low_fit", 0) + 1
                     continue
                 rep = job["report"]
                 if rep["score"] < a.get("min_match_score", 65):
-                    console.print(f"  [yellow]ATS {rep['score']} < min_match_score -> skip[/]")
+                    log("SKIP", f"ATS {rep['score']} below min_match_score")
                     tracker.record(*rec, "low_match", rep["score"], fit=job["fit"])
                     tally["low_match"] = tally.get("low_match", 0) + 1
                     continue
                 if completed >= limit:
                     continue
-                if not dry_run and time.time() < next_ok:  # anti-spam gap, mostly already spent on AI work
-                    time.sleep(next_ok - time.time())
+                if not dry_run and time.monotonic() < next_ok:  # anti-spam gap, mostly already spent on AI work
+                    remaining = next_ok - time.monotonic()
+                    log("INFO", f"Waiting {remaining:.0f}s for the configured application delay")
+                    time.sleep(remaining)
                 try:
                     status, note = apply_job(pw, page, profile, job, dry_run)
                 except Exception as e:
@@ -455,22 +496,32 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
                 report_table(rep, job.get("pdf"))
                 tracker.record(*rec, status, rep["score"], job.get("pdf", ""), note, fit=job["fit"])
                 tally[status] = tally.get(status, 0) + 1
-                color = {"applied": "green", "dry_run": "cyan", "draft_saved": "yellow",
-                         "draft_local": "yellow", "apply_manually": "blue"}.get(status, "red")
-                console.print(f"  => [bold {color}]{status}[/] {note}")
+                if status == "applied":
+                    log("SUCCESS", f"APPLIED: {note or job['title']}")
+                elif status == "dry_run":
+                    log("INFO", f"DRY RUN: {note or job['title']}")
+                elif status == "apply_manually":
+                    log("WARN", f"Manual application needed: {note}")
+                elif status in ("draft_saved", "draft_local"):
+                    log("WARN", f"{status}: {note}")
+                elif status == "error":
+                    log("ERROR", note)
+                else:
+                    log("SKIP", f"{status}: {note}")
                 if status in ("draft_saved", "draft_local"):
-                    console.print("  [dim]Incomplete form saved; continuing with the next job.[/]")
+                    log("INFO", "Incomplete form saved; continuing with the next job")
                 if status in ("applied", "dry_run", "apply_manually"):
                     completed += 1
                 if status in ("applied", "dry_run"):
                     done += 1
-                    next_ok = time.time() + random.uniform(lo, hi)
-                    console.print(f"  [dim]{completed}/{limit} completed ({done} submitted)[/]")
+                    next_ok = time.monotonic() + random.uniform(lo, hi)
+                    log("INFO", f"{completed}/{limit} completed ({done} submitted)")
                 elif status == "apply_manually":
-                    console.print(f"  [dim]{completed}/{limit} completed; resume ready for manual application[/]")
+                    log("INFO", f"{completed}/{limit} completed; resume ready for manual application")
             refill()
     finally:
         pool.shutdown(wait=False, cancel_futures=True)
-    mins = (time.time() - t0) / 60
-    console.print(f"\n[bold]Run summary[/] ({mins:.1f} min): " + ", ".join(f"{k}: {v}" for k, v in tally.items()))
+    mins = (time.monotonic() - t0) / 60
+    log("INFO", f"Run summary ({mins:.1f} min): " +
+        (", ".join(f"{k}: {v}" for k, v in tally.items()) or "no eligible jobs"))
     return done

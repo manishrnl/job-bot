@@ -1,0 +1,67 @@
+export type CellValue = string | number | boolean | null;
+
+export interface ApplicationRow {
+  id: string;
+  excel_row: number;
+  values: Record<string, CellValue>;
+  links: Record<string, string>;
+}
+
+export interface DashboardSummary {
+  total: number;
+  appliedToday: number;
+  appliedThisWeek: number;
+  appliedThisMonth: number;
+  averageAts: number | null;
+  applied: number;
+  pending: number;
+  applyManually: number;
+  errors: number;
+  excluded: number;
+  activePipeline: number;
+}
+
+export interface DailyVelocity {
+  date: string;
+  label: string;
+  total: number;
+  applied: number;
+}
+
+export interface StatusMix {
+  status: string;
+  count: number;
+  color: string;
+}
+
+export interface FitTier {
+  label: string;
+  count: number;
+  percent: number;
+}
+
+export interface DashboardData {
+  summary: DashboardSummary;
+  dailyVelocity: DailyVelocity[];
+  statusMix: StatusMix[];
+  fitTiers: FitTier[];
+  recent: ApplicationRow[];
+  lastUpdated: string;
+  version: string;
+}
+
+export interface ApplicationsData {
+  headers: string[];
+  statuses: string[];
+  rows: ApplicationRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+  totalPages: number;
+  version: string;
+}
+
+export interface StatusUpdateResult {
+  ok: boolean;
+  version: string;
+}

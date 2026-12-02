@@ -1,0 +1,12 @@
+# User-specific settings. This file is Git-ignored.
+apply:
+  max_per_run: 5
+  parallel_resumes: 2
+  min_skill_overlap: 2
+  min_fit: 35
+  min_match_score: 45
+  delay_seconds:
+  - 25
+  - 55
+  follow_companies: false
+  headless: false

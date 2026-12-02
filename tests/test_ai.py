@@ -141,10 +141,11 @@ class TestExperienceGate(unittest.TestCase):
     def test_fresher_limit_rejects_requirements_over_one_year(self):
         with mock.patch.dict(tailor.CFG["search"], {
             "min_required_experience_years": 0,
-            "max_required_experience_years": 1,
+            "max_required_experience_years": 3,
         }):
             for jd in ("2+ years of experience", "1-3 years of experience",
-                       "more than 1 year of experience", "over 1 year experience"):
+                       "more than 1 year of experience", "over 1 year experience",
+                       "up to 2 years of experience"):
                 with self.subTest(jd=jd):
                     self.assertEqual(tailor.experience_gate({}, jd)[0], 0)
             self.assertEqual(
@@ -155,6 +156,311 @@ class TestExperienceGate(unittest.TestCase):
                 tailor.experience_gate({}, "No more than 1 year of experience required.")[0],
                 100,
             )
+
+    def test_any_experience_mode_uses_the_configured_maximum(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "experience_level": "any",
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 3,
+        }):
+            self.assertEqual(tailor.experience_gate({}, "Requires 2 years of experience.")[0], 100)
+
+    def test_fresher_search_rejects_senior_titles_even_without_years_in_jd(self):
+        settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": ["senior", "lead"],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+        }
+        with mock.patch.dict(tailor.CFG["search"], settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": {"home_country": "India", "search_outside_home_country": True},
+                 "visa": {"countries": ["India"]},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Senior Java Developer", "Entry-level role. Build Java services", search_location="India",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Junior Java Developer", "Entry-level role. Build Java services", search_location="India",
+                )[0],
+                100,
+            )
+
+    def test_fresher_search_rejects_unspecified_experience_without_fresher_evidence(self):
+        settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": [],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+        }
+        with mock.patch.dict(tailor.CFG["search"], settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": {"home_country": "India", "search_outside_home_country": True},
+                 "visa": {"countries": ["India"]},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Build APIs and collaborate with teams.", search_location="India",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level role building APIs.", search_location="India",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "No experience required for this role.", search_location="India",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Graduate Java Developer", "Build APIs.", search_location="India",
+                )[0],
+                100,
+            )
+
+    def test_international_search_requires_authorization_and_allowed_remote_mode(self):
+        search_settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": [],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+            "required_skills_any": [],
+            "exclude_skills": [],
+            "remote_only": False,
+        }
+        country_settings = {
+            "home_country": "India",
+            "search_outside_home_country": True,
+            "outside_home_work_modes": ["remote"],
+        }
+        with mock.patch.dict(tailor.CFG["search"], search_settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": country_settings,
+                 "visa": {"countries": ["US"]},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level role. This is a remote position.",
+                    "Remote, United States", "US",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level role. Hybrid work is available.",
+                    "New York, United States", "US",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level role. On-site position.",
+                    "New York, United States", "US",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level role. This is not a remote position.",
+                    "New York, United States", "US",
+                )[0],
+                0,
+            )
+
+        with mock.patch.dict(tailor.CFG["search"], search_settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": country_settings,
+                 "visa": {"countries": []},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote position.", "Remote, United States", "US",
+                )[0],
+                100,
+            )
+
+    def test_foreign_remote_roles_allow_no_visa_only_without_local_requirements(self):
+        search_settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": [],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+            "required_skills_any": [],
+            "exclude_skills": [],
+            "employment_types": [],
+            "remote_only": False,
+        }
+        country_settings = {
+            "home_country": "India",
+            "search_outside_home_country": True,
+            "outside_home_work_modes": ["remote"],
+            "want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country": False,
+        }
+        with mock.patch.dict(tailor.CFG["search"], search_settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": country_settings,
+                 "visa": {"countries": []},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level fully remote role.",
+                    "Remote, United States", "US",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level on-site role.",
+                    "Bengaluru, India", "India",
+                ),
+                (0, "no work authorization configured; only explicitly remote roles are eligible"),
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role.",
+                    "Bengaluru, India", "India",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; India work authorization is required.",
+                    "Remote, India", "India",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; must be based in the US.",
+                    "Remote, United States", "US",
+                ),
+                (0, "job requires local residence or relocation"),
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer",
+                    "Entry-level fully remote role; no requirement to be located in the US.",
+                    "Remote, United States", "US",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; candidates must be located in the US.",
+                    "Remote, United States", "US",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; US work authorization is required.",
+                    "Remote, United States", "US",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level on-site position.",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role for US-based applicants only.",
+                )[0],
+                0,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; only US-based applicants are eligible.",
+                )[0],
+                0,
+            )
+
+    def test_relocation_setting_still_requires_matching_work_authorization(self):
+        search_settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": [],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+            "required_skills_any": [],
+            "exclude_skills": [],
+            "employment_types": [],
+            "remote_only": False,
+        }
+        country_settings = {
+            "home_country": "India",
+            "search_outside_home_country": True,
+            "outside_home_work_modes": ["remote"],
+            "want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country": True,
+        }
+        with mock.patch.dict(tailor.CFG["search"], search_settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": country_settings,
+                 "visa": {"countries": []},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level remote role; must be based in the US.",
+                    "Remote, United States", "US",
+                ),
+                (0, "no work authorization configured for united states"),
+            )
+
+    def test_selected_employment_types_are_enforced(self):
+        settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": [],
+            "fresher_exclude_title_words": [],
+            "min_required_experience_years": 0,
+            "max_required_experience_years": 1,
+            "required_skills_any": [],
+            "exclude_skills": [],
+            "employment_types": ["full-time"],
+        }
+        with mock.patch.dict(tailor.CFG["search"], settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": {"home_country": "India", "search_outside_home_country": True},
+                 "visa": {"countries": ["India"]},
+             }):
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level full-time role", search_location="India",
+                )[0],
+                100,
+            )
+            self.assertEqual(
+                tailor.search_criteria_gate(
+                    "Java Developer", "Entry-level Java services",
+                    search_location="India", employment_type="Internship",
+                )[0],
+                0,
+            )
+
+    def test_fit_check_reuses_listing_location_and_employment_metadata(self):
+        with mock.patch.object(tailor, "search_criteria_gate", return_value=(0, "blocked")) as gate:
+            result = tailor.fit_check(
+                {}, "description", "Java Developer", "Remote, US", "US", "FULL_TIME",
+            )
+
+        self.assertEqual(result, (0, "blocked"))
+        gate.assert_called_once_with(
+            "Java Developer", "description", "Remote, US", "US", "FULL_TIME",
+        )
 
     def test_fresher_summary_does_not_keep_ai_generated_years_claim(self):
         profile = {
@@ -168,6 +474,7 @@ class TestExperienceGate(unittest.TestCase):
     def test_allows_experience_range_within_configured_limits(self):
         profile = {"headline": "Java Backend Developer", "experience": [], "skills": ["Java", "Spring Boot"]}
         with mock.patch.dict(tailor.CFG["search"], {
+            "experience_level": "any",
             "min_required_experience_years": 0,
             "max_required_experience_years": 2,
         }):
@@ -182,6 +489,7 @@ class TestExperienceGate(unittest.TestCase):
 
     def test_rejects_range_whose_upper_bound_exceeds_configured_limit(self):
         with mock.patch.dict(tailor.CFG["search"], {
+            "experience_level": "any",
             "min_required_experience_years": 0,
             "max_required_experience_years": 2,
         }):
@@ -223,11 +531,23 @@ class TestExperienceGate(unittest.TestCase):
 
     def test_uses_configured_experience_limit(self):
         with mock.patch.dict(tailor.CFG["search"], {
+            "experience_level": "any",
             "min_required_experience_years": 0,
             "max_required_experience_years": 5,
         }):
             self.assertEqual(
                 tailor.experience_gate({}, "Requires 5 years experience with Java."),
+                (100, "experience requirement within configured range"),
+            )
+
+    def test_unset_maximum_allows_experienced_roles(self):
+        with mock.patch.dict(tailor.CFG["search"], {
+            "experience_level": "any",
+            "min_required_experience_years": 0,
+            "max_required_experience_years": None,
+        }):
+            self.assertEqual(
+                tailor.experience_gate({}, "Senior engineer with 15+ years of experience."),
                 (100, "experience requirement within configured range"),
             )
 
@@ -247,14 +567,19 @@ class TestExperienceGate(unittest.TestCase):
 
     def test_search_criteria_includes_and_excludes_configured_skills(self):
         settings = {
+            "experience_level": "any",
             "min_required_experience_years": 0,
             "max_required_experience_years": 2,
             "required_skills_any": ["Java", "React"],
             "exclude_skills": ["Angular", "C#"],
         }
-        with mock.patch.dict(tailor.CFG["search"], settings):
+        with mock.patch.dict(tailor.CFG["search"], settings), \
+             mock.patch.dict(tailor.CFG, {
+                 "country": {"home_country": "India", "search_outside_home_country": True},
+                 "visa": {"countries": ["India"]},
+             }):
             self.assertEqual(
-                tailor.search_criteria_gate("Java Developer", "Entry-level role"),
+                tailor.search_criteria_gate("Java Developer", "Entry-level role", search_location="India"),
                 (100, "no experience requirement found"),
             )
             self.assertEqual(tailor.search_criteria_gate("Developer", "React and Angular role"), (0, "excluded skill: Angular"))

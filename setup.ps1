@@ -9,5 +9,6 @@ else { python -m venv .venv }
 .\.venv\Scripts\python.exe -m pip install -q --upgrade pip
 .\.venv\Scripts\python.exe -m pip install -q -r requirements.txt
 .\.venv\Scripts\python.exe -m playwright install chromium
-if (-not (Test-Path config.yaml)) { Copy-Item config.example.yaml config.yaml }
-Write-Host "Done. Next: edit config.yaml, then run:  .\jb init C:\path\to\Profile.pdf"
+if (-not (Test-Path .env)) { Copy-Item .env.example .env }
+.\.venv\Scripts\python.exe -c "from jobbot.config import initialize_settings; initialize_settings()"
+Write-Host "Done. Add API credentials to .env, edit settings\, then run:  .\jb init C:\path\to\Profile.pdf"

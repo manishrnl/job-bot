@@ -234,7 +234,8 @@ def target_pages(resume):
     if want in ("1", "2"):
         return int(want)
     years = ats_years(resume)
-    return 1 if years < 7 else 2
+    one_page_limit = int(CFG["resume"].get("one_page_max_experience_years", 7))
+    return 1 if years <= one_page_limit else 2
 
 
 def ats_years(resume):

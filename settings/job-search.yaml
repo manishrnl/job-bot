@@ -1,0 +1,54 @@
+# API credentials are stored in the root .env file.
+search:
+  keywords:
+  - Java Backend Developer
+  - Java Developer
+  - Backend Engineer
+  - Spring Boot Developer
+  - Java API Developer
+  - Microservices Developer
+  - Java Full Stack Developer
+  - Java Software Engineer
+  - React Developer
+  - Java React Developer
+  location: ''
+  google_jobs_provider: serpapi
+  remote_only: false
+  posted_within: 1d
+  request_timeout_seconds: 15
+  request_retries: 3
+  experience_level: fresher
+  min_required_experience_years: 0
+  max_required_experience_years: 1
+  exclude_title_words:
+  - senior
+  - lead
+  - principal
+  - staff
+  - director
+  - architect
+  - manager
+  - head
+  - vp
+  fresher_exclude_title_words:
+  - senior
+  - lead
+  - principal
+  - staff
+  - director
+  - architect
+  - manager
+  - head
+  - vp
+  required_skills_any:
+  - Java
+  - React
+  - Spring Boot
+  exclude_skills:
+  - Angular
+  - AngularJS
+  - C#
+  - .NET
+  exclude_companies:
+  - https://www.amazon.jobs/en/jobs/
+  - https://passport.amazon.jobs/

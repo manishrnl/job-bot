@@ -69,7 +69,6 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
     if not logged_in(page):
         raise SystemExit("Not logged in to Hirist. Run: ./jb login hirist")
     a = CFG["apply"]
-    excl = [w.lower() for w in CFG["search"].get("exclude_title_words") or []]
     done = 0
     for kw in keywords:
         if done >= limit:
@@ -86,10 +85,8 @@ def apply(pw, page, profile, keywords, location, limit, dry_run=False):
             company = title.split(" - ")[0] if " - " in title else ""
             jd = page.locator("main").first.inner_text() if page.locator("main").count() else page.inner_text("body")
             console.print(f"\n[bold]{title}[/]  [dim]{url}[/]")
-            if any(w in title.lower() for w in excl):
-                console.print("  [dim]excluded by config[/]")
-                continue
-            eligible, reason = tailor.search_criteria_gate(title, jd)
+            home_country = (CFG.get("country") or {}).get("home_country") or location
+            eligible, reason = tailor.search_criteria_gate(title, jd, location, home_country)
             if eligible < 100:
                 console.print(f"  [dim]excluded ({reason})[/]")
                 tracker.record(P, url, title, company, url, "excluded", note=reason)

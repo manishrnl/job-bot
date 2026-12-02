@@ -1,6 +1,6 @@
 """AI calls through the configured API or a configured CLI backend.
 
-API requests always use the single model named by ``ai.api_model`` in config.yaml.
+API requests always use the single model named by ``ai.api_model`` in settings/ai.yaml.
 """
 import json
 import os
@@ -18,15 +18,15 @@ _backend = None
 
 def _api_cfg():
     ai = CFG["ai"]
-    api_key = ai.get("api_key") or os.getenv("AI_API_KEY") or os.getenv("OPENAI_API_KEY")
+    api_key = os.getenv("AI_API_KEY") or os.getenv("OPENAI_API_KEY") or ai.get("api_key")
     if not api_key:
         return None
     api_model = str(ai.get("api_model") or "").strip()
     if not api_model:
-        raise SystemExit("Set ai.api_model in config.yaml; API requests do not choose a model automatically.")
+        raise SystemExit("Set ai.api_model in settings/ai.yaml; API requests do not choose a model automatically.")
     return {
         "api_key": api_key,
-        "api_base": (ai.get("api_base") or os.getenv("AI_API_BASE") or "https://api.openai.com/v1").rstrip("/"),
+        "api_base": (os.getenv("AI_API_BASE") or ai.get("api_base") or "https://api.openai.com/v1").rstrip("/"),
         "api_model": api_model,
     }
 
@@ -39,8 +39,8 @@ def backend():
     if want in {"api", "openai", "openai_compatible", "third_party"}:
         if _api_cfg() is None:
             raise SystemExit(
-                "AI backend is set to an API key flow, but no ai.api_key was found. "
-                "Set ai.api_key and ai.api_base in config.yaml or export AI_API_KEY."
+                "AI backend is set to an API key flow, but no API key was found. "
+                "Set AI_API_KEY in the root .env file (or export AI_API_KEY)."
             )
         _backend = "api"
         return "api"
@@ -56,7 +56,7 @@ def backend():
         f"No AI CLI found (tried: {', '.join(candidates)}).\n"
         "Install one: Claude Code (npm i -g @anthropic-ai/claude-code), "
         "Gemini CLI (npm i -g @google/gemini-cli), Codex (npm i -g @openai/codex) or Ollama. "
-        "Or set ai.backend: api with ai.api_key and ai.api_base for an OpenAI-compatible provider."
+        "Or set ai.backend: api with AI_API_KEY in .env and ai.api_base in settings/ai.yaml."
     )
 
 
@@ -71,7 +71,7 @@ def _command(name, prompt, fast=False):
                 "--disable-slash-commands", "--setting-sources", ""]
         model = ai.get("claude_fast_model") if fast else ai.get("claude_model")
         if not model:
-            raise SystemExit("Set the Claude model in config.yaml before selecting the Claude CLI backend.")
+            raise SystemExit("Set the Claude model in settings/ai.yaml before selecting the Claude CLI backend.")
         argv += ["--model", model]
         return argv, prompt
     if name == "gemini":
@@ -84,7 +84,7 @@ def _command(name, prompt, fast=False):
         # spinner output seen in the traceback.
         model = ai.get("ollama_model")
         if not model:
-            raise SystemExit("Set ai.ollama_model in config.yaml before selecting the Ollama backend.")
+            raise SystemExit("Set ai.ollama_model in settings/ai.yaml before selecting the Ollama backend.")
         return ["ollama", "run", model, prompt], None
     raise SystemExit(f"Unknown AI backend: {name}")
 
@@ -92,7 +92,7 @@ def _command(name, prompt, fast=False):
 def _ask_api(prompt):
     cfg = _api_cfg()
     if cfg is None:
-        raise SystemExit("No API credentials found. Set ai.api_key and ai.api_base in config.yaml (or AI_API_KEY / AI_API_BASE).")
+        raise SystemExit("No API credentials found. Set AI_API_KEY in .env and configure ai.api_base in settings/ai.yaml (or AI_API_BASE in .env).")
     api_base = cfg["api_base"]
     endpoint = api_base if api_base.endswith("/chat/completions") else api_base + "/chat/completions"
     payload = {
@@ -139,7 +139,7 @@ def ask(prompt, fast=False):
                 raise SystemExit(
                     f"Ollama timed out while running '{model_name}'. This is common on Windows with large models. "
                     "Install a local model and set ai.ollama_model, or switch backends. "
-                    "or set ai.backend to 'claude', 'gemini', or 'codex' in config.yaml."
+                    "or set ai.backend to 'claude', 'gemini', or 'codex' in settings/ai.yaml."
                 )
             raise RuntimeError(f"{name} timed out")
     out = (r.stderr or r.stdout or "").strip()
@@ -149,13 +149,13 @@ def ask(prompt, fast=False):
         if name == "claude" and any(k in lower for k in ["credit balance is too low", "insufficient credits", "quota exceeded", "billing", "payment required"]):
             raise SystemExit(
                 "Claude is out of credits or billing is blocked. Switch ai.backend to 'ollama', 'gemini', or 'codex' "
-                "in config.yaml, or top up your Claude plan before retrying."
+                "in settings/ai.yaml, or top up your Claude plan before retrying."
             )
         if name == "ollama" and model:
             if "not found" in lower or "manifest" in lower or "no such host" in lower or "lookup" in lower:
                 raise SystemExit(
                     f"Ollama model '{model}' is unavailable on this machine. Run 'ollama pull {model}' "
-                    "(or set ai.ollama_model in config.yaml to a local model). If DNS/internet is blocked, "
+                    "(or set ai.ollama_model in settings/ai.yaml to a local model). If DNS/internet is blocked, "
                     "switch ai.backend to claude / gemini / codex or install a different local model."
                 )
         raise RuntimeError(f"{name} failed: {msg}")

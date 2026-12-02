@@ -1,0 +1,93 @@
+import json
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
+
+from openpyxl import Workbook, load_workbook
+
+from jobbot.dashboard_data import ApplicationWorkbook
+from jobbot.web import DashboardHTTPServer, DashboardRequestHandler
+
+
+class TestDashboardHTTP(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.workbook_path = Path(self.temp.name) / "applications.xlsm"
+        workbook = Workbook()
+        worksheet = workbook.active
+        worksheet.title = "Applications"
+        worksheet.append(["LinkedIn job", "Status", "Date", "Job title"])
+        worksheet.append([
+            "https://www.linkedin.com/jobs/view/101/",
+            "Apply Manually",
+            "2026-01-02",
+            "Backend Engineer",
+        ])
+        workbook.save(self.workbook_path)
+        workbook.close()
+
+        service = ApplicationWorkbook(self.workbook_path)
+        handler = type(
+            "TestDashboardRequestHandler",
+            (DashboardRequestHandler,),
+            {"service": service},
+        )
+        self.server = DashboardHTTPServer(("127.0.0.1", 0), handler)
+        self.addCleanup(self.server.server_close)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.addCleanup(self.thread.join, 1)
+        self.addCleanup(self.server.shutdown)
+        self.base_url = f"http://127.0.0.1:{self.server.server_port}"
+
+    def test_api_reads_and_local_status_update_persist(self):
+        with urlopen(f"{self.base_url}/api/health") as response:
+            health = json.load(response)
+        self.assertEqual(health["total"], 1)
+
+        with urlopen(f"{self.base_url}/api/applications") as response:
+            applications = json.load(response)
+        row = applications["rows"][0]
+        request = Request(
+            f"{self.base_url}/api/applications/status",
+            data=json.dumps({
+                "id": row["id"],
+                "status": "Applied",
+                "version": applications["version"],
+            }).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Origin": self.base_url,
+            },
+            method="PATCH",
+        )
+        with urlopen(request) as response:
+            result = json.load(response)
+        self.assertTrue(result["ok"])
+
+        workbook = load_workbook(self.workbook_path, data_only=False)
+        self.assertEqual(workbook["Applications"]["B2"].value, "Applied")
+        workbook.close()
+
+    def test_status_update_rejects_non_local_origin(self):
+        request = Request(
+            f"{self.base_url}/api/applications/status",
+            data=b"{}",
+            headers={
+                "Content-Type": "application/json",
+                "Origin": "http://example.com",
+            },
+            method="PATCH",
+        )
+        with self.assertRaises(HTTPError) as error:
+            urlopen(request)
+        error.exception.close()
+        self.assertEqual(error.exception.code, 403)
+
+
+if __name__ == "__main__":
+    unittest.main()

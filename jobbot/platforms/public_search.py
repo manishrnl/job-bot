@@ -145,7 +145,7 @@ def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id
                            on_status=None, on_query=None):
     """Search Google Jobs through SerpApi's documented JSON API."""
     if not api_key:
-        raise ValueError("Set search.google_jobs_api_key to use the SerpApi provider.")
+        raise ValueError("Set SERPAPI_API_KEY in the root .env file to use the SerpApi provider.")
     if isinstance(keywords, str):
         keywords = [keywords]
 
@@ -204,6 +204,7 @@ def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id
             if not external_url:
                 continue
             job_id = str(result.get("job_id") or external_url)
+            extensions = result.get("detected_extensions") or {}
             if job_id in seen:
                 continue
             seen.add(job_id)
@@ -217,6 +218,9 @@ def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id
                 "location": result.get("location") or location,
                 "url": external_url,
                 "jd": result.get("description") or "",
+                "employment_type": (
+                    extensions.get("schedule_type", "") if isinstance(extensions, dict) else ""
+                ),
             }
             if count >= want:
                 return

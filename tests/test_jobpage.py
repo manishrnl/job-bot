@@ -24,6 +24,8 @@ class TestJobPageExtraction(unittest.TestCase):
         <script type="application/ld+json">
         {"@context":"https://schema.org","@type":"JobPosting",
          "title":"Java Engineer",
+         "identifier":{"@type":"PropertyValue","name":"Acme","value":"ACME-417"},
+         "jobLocation":{"@type":"Place","address":{"addressLocality":"Sydney","addressCountry":"Australia"}},
          "hiringOrganization":{"@type":"Organization","name":"Acme Systems"},
          "description":"<p>Build and maintain Java and Spring Boot services for customers. Collaborate with engineering teams to design reliable APIs and improve production systems.</p>"}
         </script></head><body><main>Page content</main></body></html>
@@ -33,6 +35,8 @@ class TestJobPageExtraction(unittest.TestCase):
 
         self.assertEqual(result["title"], "Java Engineer")
         self.assertEqual(result["company"], "Acme Systems")
+        self.assertEqual(result["company_job_id"], "ACME-417")
+        self.assertEqual(result["location"], "Sydney, Australia")
         self.assertIn("Spring Boot", result["jd"])
         self.assertEqual(result["url"], "https://jobs.example/123")
 

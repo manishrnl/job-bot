@@ -15,6 +15,7 @@ Run commands from the repository directory. On Windows, use `.\jb`; on macOS and
 .\jb score my_resume.pdf --jd jd.txt
 .\jb stats
 .\jb history --status applied
+.\jb history --refresh             # backfill job IDs and refresh Excel duplicate highlighting
 .\jb clean
 ```
 
@@ -25,7 +26,7 @@ The Google workflow prepares documents and never submits applications.
 
 | Command | Description |
 |---|---|
-| 📥 `init <pdf...>` | Import a LinkedIn profile PDF and optional resume PDFs into `data/profile.json`. |
+| 📥 `init <pdf...>` | Import a LinkedIn profile PDF and optional resume PDFs into `settings/profile.yaml`. |
 | 🧾 `complete` | Fill in profile or configuration details not captured in the PDFs. |
 | 🏗️ `build [--role]` | Create a general resume without a job description. |
 | ✍️ `tailor --jd/--url` | Tailor a resume to a job description or job page. |
@@ -38,7 +39,7 @@ The Google workflow prepares documents and never submits applications.
 | 📄 `prepare --url <URL> [--jd <file>]` | Generate a resume and cover letter for one manual application. |
 | 🧪 `apply hirist` | Use the Hirist beta workflow. |
 | 🌍 `apply url <URL>` | Pre-fill an application form for a job page; you review and submit. |
-| 📈 `stats` / `history` | Review application totals, statuses, and job links. |
+| 📈 `stats` / `history` | Review application totals and job links; `history --refresh` updates IDs and duplicate-row formatting in Excel. |
 | 🧹 `clean [--history] [--logout] [--all]` | Remove generated data; history and login are kept by default. |
 
 ## 🎛️ Common `apply` options

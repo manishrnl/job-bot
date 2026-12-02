@@ -1,4 +1,4 @@
-"""LinkedIn profile PDF (and/or an old resume PDF) -> structured data/profile.json."""
+"""LinkedIn profile PDF (and/or an old resume PDF) -> private settings/profile.yaml."""
 import json
 import re
 from difflib import SequenceMatcher
@@ -6,9 +6,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from pypdf import PdfReader
+import yaml
 
 from . import ai
-from .config import CFG, PROFILE_PATH
+from .config import CFG, LEGACY_PROFILE_PATH, PROFILE_PATH
 
 SCHEMA = """{
   "name": "", "headline": "",
@@ -46,7 +47,7 @@ DOCUMENT TEXT:
     profile = ai.ask_json(prompt)
     apply_overrides(profile)
     enrich_project_links(profile, paths)
-    PROFILE_PATH.write_text(json.dumps(profile, indent=2, ensure_ascii=False))
+    save(profile)
     return profile
 
 
@@ -64,12 +65,26 @@ def apply_overrides(profile):
 
 
 def load():
-    if not PROFILE_PATH.exists():
+    if PROFILE_PATH.exists():
+        profile = yaml.safe_load(PROFILE_PATH.read_text(encoding="utf-8")) or {}
+    elif LEGACY_PROFILE_PATH.exists():
+        profile = json.loads(LEGACY_PROFILE_PATH.read_text(encoding="utf-8"))
+        save(profile)
+        LEGACY_PROFILE_PATH.unlink()
+    else:
         raise SystemExit("No profile yet. Run: ./jb init /path/to/linkedin_profile.pdf")
-    profile = apply_overrides(json.loads(PROFILE_PATH.read_text()))
+    profile = apply_overrides(profile)
     # Older profile.json files contain link labels but omit the clickable URLs in the source PDFs.
     enrich_project_links(profile, list(Path(__file__).resolve().parent.parent.glob("*.pdf")))
     return profile
+
+
+def save(profile):
+    PROFILE_PATH.parent.mkdir(parents=True, exist_ok=True)
+    PROFILE_PATH.write_text(
+        yaml.safe_dump(profile, sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
 
 
 def enrich_project_links(profile, paths):
