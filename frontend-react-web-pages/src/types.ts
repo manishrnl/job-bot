@@ -65,3 +65,39 @@ export interface StatusUpdateResult {
   ok: boolean;
   version: string;
 }
+
+export interface AuthState {
+  setupRequired: boolean;
+  authenticated: boolean;
+  username: string | null;
+  profilePicture: string | null;
+}
+
+export type JobAction =
+  | "LINKEDIN_SEARCH"
+  | "LINKEDIN_APPLY"
+  | "GOOGLE_JOBS"
+  | "BUILD_RESUME"
+  | "LINKEDIN_LOGIN";
+
+export interface JobTaskRequest {
+  action: JobAction;
+  keywords: string;
+  location: string;
+  limit: number | null;
+  posted: string;
+  dryRun: boolean;
+  confirmSubmission: boolean;
+  prepareDocuments: boolean;
+}
+
+export interface JobTask {
+  id: string;
+  action: JobAction;
+  command: string;
+  status: "QUEUED" | "STARTING" | "RUNNING" | "CANCELLING" | "CANCELLED" | "SUCCEEDED" | "FAILED";
+  exitCode: number | null;
+  startedAt: string | null;
+  finishedAt: string | null;
+  logs: string[];
+}

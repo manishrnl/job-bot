@@ -6,7 +6,10 @@
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- 🖥️ Node.js 20.19+ or 22.12+ is required for the React dashboard.
+- ☕ Java 21+ and Maven 3.9+ are required for the local browser workspace.
+- 🖥️ Node.js 20.19+ or 22.12+ is required to build the React interface.
+- Install Java from [Eclipse Temurin](https://adoptium.net/temurin/releases/) and Maven from
+  [Apache Maven](https://maven.apache.org/download.cgi) if needed.
 - 🧠 Node.js 18+ is only required if you install a CLI-based AI backend.
 
 ## 📦 Install
@@ -82,24 +85,54 @@ if it is not already installed.
 Google Jobs search requires a SerpApi API key. Follow the [Google Jobs guide](./google-jobs-guide.md)
 before running `.\jb apply google`.
 
-## 🌐 Browser application dashboard
+## 🌐 Local JobBot browser workspace
 
-The local React dashboard displays data from `data/applications.xlsm` without launching Excel or
-running its macros. Home explains the workspace, Overview shows pipeline metrics, and Applications
-offers searchable, sortable pages of 50 workbook records. Job URLs and resume paths display as
-plain, navigable text. Resize columns by dragging their header edges; widths are remembered in the
-browser. Click or hover a colored status badge to choose a new value. Keep the workbook closed in
-Excel while changing statuses.
+On Windows, double-click `Start JobBot.cmd`. On first use, the launcher builds the React and Spring
+Boot applications, starts the Python workbook API, and opens Microsoft Edge (or the default browser
+if Edge is unavailable). Create your JobBot account in the browser. The app and APIs bind only to
+`127.0.0.1`. Signup creates the one JobBot account in the configured PostgreSQL database; the
+database may be remote. Spring Boot loads `DATABASE-URL`, `DATABASE-USERNAME`, and
+`DATABASE-PASSWORD` from the ignored root `.env` file (underscore-form names are also supported)
+and converts `postgresql://` URLs to JDBC format. Passwords are BCrypt-hashed before storage. To
+close the backend and its Python API, choose
+**Settings → Stop local services** in the workspace. A Python API that was already running before
+the dashboard started is left untouched.
 
-From the repository root, install the frontend dependencies and start both local servers:
+The browser includes:
+
+- **Overview:** application pipeline counts and recent workbook activity.
+- **Applications:** searchable, sortable pages of 50 rows, search-as-you-type, navigable
+  job/resume links, resizable columns, and Status edits saved through the existing Python workbook
+  API.
+- **Bot Studio:** browser forms for LinkedIn search/apply, Google Jobs discovery/document
+  preparation, resume generation, and LinkedIn sign-in. Blank fields use saved search, application,
+  and profile settings; entered values override those settings for one run. LinkedIn defaults to
+  dry-run; live application submission requires an explicit confirmation. The live console colors
+  log levels and can be resized, enlarged, and scrolled to the latest output.
+- **Settings:** change your password, update your profile picture, and manage local services.
+
+Spring Boot provides the local login/session layer, frontend hosting, and allowlisted task runner.
+Python remains responsible for bot commands and `.xlsm` workbook reads/writes; no Python source
+files need to be changed. Keep the workbook closed in Excel while editing statuses. Logs are saved
+under the ignored `output/dashboard/` folder.
+
+For frontend development only, install frontend dependencies once:
 
 ```powershell
-npm install
-npm run dev
+npm install --prefix frontend-react-web-pages
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For production, run `npm run build`, then
-`npm start` and open [http://127.0.0.1:8765](http://127.0.0.1:8765).
+Then run the following in two separate terminals from the project root:
+
+```powershell
+# Terminal 1
+mvn -f backend-spring\pom.xml spring-boot:run
+# Terminal 2
+npm --prefix frontend-react-web-pages run dev
+```
+
+Open [http://127.0.0.1:5173](http://127.0.0.1:5173); the Vite server proxies API calls to Spring
+Boot on port 8080.
 
 ## 🧭 Next steps
 

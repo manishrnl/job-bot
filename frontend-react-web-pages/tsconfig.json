@@ -6,6 +6,8 @@
     "module": "ESNext",
     "skipLibCheck": true,
     "moduleResolution": "bundler",
+    "allowJs": true,
+    "checkJs": false,
     "allowImportingTsExtensions": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
@@ -15,8 +17,8 @@
     "noUnusedLocals": true,
     "noUnusedParameters": true,
     "noFallthroughCasesInSwitch": true,
-    "rootDir": "frontend-react-web-pages/src",
-    "outDir": "frontend-react-web-pages/dist/types"
+    "rootDir": "src",
+    "outDir": "dist/types"
   },
-  "include": ["frontend-react-web-pages/src"]
+  "include": ["src"]
 }

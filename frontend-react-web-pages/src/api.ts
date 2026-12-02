@@ -1,6 +1,9 @@
 import type {
   ApplicationsData,
+  AuthState,
   DashboardData,
+  JobTask,
+  JobTaskRequest,
   StatusUpdateResult,
 } from "./types";
 
@@ -59,4 +62,75 @@ export function updateStatus(
     method: "PATCH",
     body: JSON.stringify({ id, status, version }),
   });
+}
+
+export function getAuthStatus(): Promise<AuthState> {
+  return requestJson<AuthState>("/api/auth/status");
+}
+
+export function authenticate(
+  action: "login" | "signup",
+  username: string,
+  password: string,
+): Promise<AuthState> {
+  return requestJson<AuthState>(`/api/auth/${action}`, {
+    method: "POST",
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+export function resetLocalAccount(confirmation: string): Promise<AuthState> {
+  return requestJson<AuthState>("/api/auth/reset", {
+    method: "POST",
+    body: JSON.stringify({ confirmation }),
+  });
+}
+
+export function changePassword(currentPassword: string, newPassword: string): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("/api/auth/password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export function updateProfilePicture(imageDataUrl: string): Promise<AuthState> {
+  return requestJson<AuthState>("/api/auth/profile/picture", {
+    method: "PUT",
+    body: JSON.stringify({ imageDataUrl }),
+  });
+}
+
+export function removeProfilePicture(): Promise<AuthState> {
+  return requestJson<AuthState>("/api/auth/profile/picture", { method: "DELETE" });
+}
+
+export function logout(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("/api/auth/logout", { method: "POST" });
+}
+
+export function getTasks(): Promise<JobTask[]> {
+  return requestJson<JobTask[]>("/api/tasks");
+}
+
+export function startTask(request: JobTaskRequest): Promise<JobTask> {
+  return requestJson<JobTask>("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify(request),
+  });
+}
+
+export function completeLoginTask(id: string): Promise<JobTask> {
+  return requestJson<JobTask>(`/api/tasks/${encodeURIComponent(id)}/complete-login`, {
+    method: "POST",
+  });
+}
+
+export function cancelTask(id: string): Promise<JobTask> {
+  return requestJson<JobTask>(`/api/tasks/${encodeURIComponent(id)}/cancel`, {
+    method: "POST",
+  });
+}
+
+export function stopLocalServices(): Promise<{ ok: boolean }> {
+  return requestJson<{ ok: boolean }>("/api/system/shutdown", { method: "POST" });
 }

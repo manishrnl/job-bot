@@ -12,6 +12,7 @@ settings/answers.yaml
 settings/visa-status.yaml
 data/
 output/
+out/
 
 # Python / tooling
 .venv/
@@ -21,6 +22,7 @@ __pycache__/
 .pytest_cache/
 node_modules/
 frontend-react-web-pages/dist/
+**/target/
 
 # OS / editor
 .DS_Store

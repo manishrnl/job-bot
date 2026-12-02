@@ -1,62 +1,268 @@
-import { useEffect, useState } from "react";
+import { FormEvent, useEffect, useState } from "react";
 import {
   BrowserRouter,
   Link,
-  NavLink,
   Navigate,
+  NavLink,
   Route,
   Routes,
+  useLocation,
+  useNavigate,
 } from "react-router-dom";
+import { getAuthStatus, logout } from "./api";
+import type { AuthState } from "./types";
+import { AuthPage } from "./pages/AuthPage";
 import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HomePage } from "./pages/HomePage";
+import { JobBotPage } from "./pages/JobBotPage";
+import { SettingsPage } from "./pages/SettingsPage";
 
 export type Theme = "light" | "dark";
 
 function storedTheme(): Theme {
-  return localStorage.getItem("jobbot-dashboard-theme") === "light" ? "light" : "dark";
+  return localStorage.getItem("jobbot-dashboard-theme") === "dark" ? "dark" : "light";
 }
 
-function Header({ theme, onToggle }: { theme: Theme; onToggle: () => void }) {
+function storedSidebarHidden(): boolean {
+  return localStorage.getItem("jobbot-dashboard-sidebar-hidden") === "true";
+}
+
+function pageTitle(path: string): string {
+  if (path.startsWith("/applications")) return "Applications Dashboard";
+  if (path.startsWith("/overview")) return "Overview";
+  if (path.startsWith("/jobbot")) return "JobBot Control Room";
+  if (path.startsWith("/settings")) return "Workspace settings";
+  return "Welcome to JobBot";
+}
+
+function LocalServiceError({ message, retry }: { message: string; retry: () => void }) {
   return (
-    <header className="topbar">
-      <div className="topbar-left">
-        <Link className="brand-link" to="/" aria-label="Job Application Command Center home">
-          <span className="brand-mark" aria-hidden="true">J</span>
-          <span className="brand-title">JOB APPLICATION COMMAND CENTER</span>
+    <main className="service-error-page">
+      <section className="auth-card">
+        <span className="brand-mark">J</span>
+        <span className="eyebrow">LOCAL WORKSPACE</span>
+        <h1>Could not reach JobBot</h1>
+        <p>{message}</p>
+        <button className="button button-primary" onClick={retry} type="button">Try again</button>
+        <small>Start or restart the local services with <code>Start JobBot.cmd</code>.</small>
+      </section>
+    </main>
+  );
+}
+
+function AuthGate({ theme, onToggleTheme }: { theme: Theme; onToggleTheme: () => void }) {
+  const [auth, setAuth] = useState<AuthState | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+
+  const refresh = async () => {
+    setLoading(true);
+    setError("");
+    try {
+      setAuth(await getAuthStatus());
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "The local service is unavailable.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => { void refresh(); }, []);
+
+  if (loading) {
+    return <main className="auth-loading"><span className="loading-spinner" />Connecting to your local workspace…</main>;
+  }
+  if (error) return <LocalServiceError message={error} retry={() => void refresh()} />;
+  if (!auth?.authenticated) {
+    return <AuthPage setupRequired={auth?.setupRequired ?? true} onAuthenticated={setAuth} />;
+  }
+  return (
+    <Workspace
+      auth={auth}
+      onAuthChange={setAuth}
+      onToggleTheme={onToggleTheme}
+      theme={theme}
+    />
+  );
+}
+
+function Workspace({
+  auth,
+  onAuthChange,
+  theme,
+  onToggleTheme,
+}: {
+  auth: AuthState;
+  onAuthChange: (auth: AuthState) => void;
+  theme: Theme;
+  onToggleTheme: () => void;
+}) {
+  const location = useLocation();
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [error, setError] = useState("");
+  const [sidebarHidden, setSidebarHidden] = useState(storedSidebarHidden);
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    setSearch(params.get("search") ?? "");
+  }, [location.search]);
+
+  useEffect(() => {
+    localStorage.setItem("jobbot-dashboard-sidebar-hidden", String(sidebarHidden));
+  }, [sidebarHidden]);
+
+  useEffect(() => {
+    document.documentElement.dataset.typeScale =
+      location.pathname === "/overview" ? "dashboard" : "comfortable";
+    return () => {
+      delete document.documentElement.dataset.typeScale;
+    };
+  }, [location.pathname]);
+
+  const updateSearch = (value: string) => {
+    setSearch(value);
+    const params = new URLSearchParams(
+      location.pathname.startsWith("/applications") ? location.search : "",
+    );
+    if (value) params.set("search", value);
+    else params.delete("search");
+    const target = `/applications${params.size ? `?${params.toString()}` : ""}`;
+    if (`${location.pathname}${location.search}` !== target) {
+      navigate(target, { replace: true });
+    }
+  };
+
+  const submitSearch = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const value = search.trim();
+    const params = new URLSearchParams();
+    if (value) params.set("search", value);
+    navigate(`/applications${params.size ? `?${params.toString()}` : ""}`);
+  };
+
+  const signOut = async () => {
+    setError("");
+    try {
+      await logout();
+      onAuthChange({ setupRequired: false, authenticated: false, username: null, profilePicture: null });
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Could not sign out.");
+    }
+  };
+
+  return (
+    <div className={`workspace-shell${sidebarHidden ? " sidebar-hidden" : ""}`}>
+      <aside className="workspace-sidebar" id="workspace-sidebar">
+        <Link className="sidebar-brand" to="/" aria-label="JobBot home">
+          <span className="brand-mark">J</span>
+          <span><strong>JobBot</strong><small>LOCAL WORKSPACE</small></span>
         </Link>
-        <span className="brand-sub">Local Excel dashboard</span>
-      </div>
-      <div className="topbar-actions">
-        <nav className="main-nav" aria-label="Main navigation">
-          <NavLink to="/" end className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
-            Home
+        <div className="sidebar-section-label">WORKSPACE</div>
+        <nav className="sidebar-nav" aria-label="Main navigation">
+          <NavLink end to="/" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">🏠</span><span>Home</span>
           </NavLink>
-          <NavLink to="/overview" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
-            Overview
+          <NavLink to="/overview" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">📊</span><span>Overview</span>
           </NavLink>
-          <NavLink to="/applications" className={({ isActive }) => isActive ? "nav-link active" : "nav-link"}>
-            Applications
+          <NavLink to="/applications" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">📋</span><span>Applications</span>
+          </NavLink>
+          <NavLink to="/jobbot" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">🤖</span><span>Bot Studio</span><span className="sidebar-new">LOCAL</span>
           </NavLink>
         </nav>
-        <span className="live-indicator">
-          <span className="live-dot" />
-          LOCAL
-        </span>
-        <button
-          type="button"
-          className="theme-toggle"
-          onClick={onToggle}
-          aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
-          aria-pressed={theme === "dark"}
-        >
-          <span className="theme-label">{theme === "dark" ? "DARK MODE" : "LIGHT MODE"}</span>
-          <span className="toggle-pill" aria-hidden="true">
-            <span className="toggle-knob" />
+        <div className="sidebar-section-label sidebar-section-bottom">PREFERENCES</div>
+        <nav className="sidebar-nav">
+          <NavLink to="/settings" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">⚙️</span><span>Settings</span>
+          </NavLink>
+        </nav>
+        <div className="sidebar-spacer" />
+        <div className="sidebar-workbook">
+          <span className="workbook-mark">X</span>
+          <span><strong>Workbook connected</strong><small>applications.xlsm</small></span>
+          <i className="live-dot" />
+        </div>
+        <div className="sidebar-profile">
+          <span className="profile-avatar">
+            {auth.profilePicture ? <img alt="" src={auth.profilePicture} /> : (auth.username ?? "J").slice(0, 1).toUpperCase()}
           </span>
-        </button>
+          <span className="profile-details"><strong>{auth.username}</strong><small>Local account</small></span>
+          <button aria-label="Sign out" className="sidebar-signout" onClick={() => void signOut()} title="Sign out" type="button">↪</button>
+        </div>
+      </aside>
+
+      <div className="workspace-main">
+        <header className="workspace-topbar">
+          <div className="workspace-title-group">
+            <button
+              aria-controls="workspace-sidebar"
+              aria-expanded={!sidebarHidden}
+              aria-label={sidebarHidden ? "Show navigation menu" : "Hide navigation menu"}
+              className="topbar-icon-button sidebar-toggle"
+              onClick={() => setSidebarHidden((hidden) => !hidden)}
+              title={sidebarHidden ? "Show navigation menu" : "Hide navigation menu"}
+              type="button"
+            >
+              <span aria-hidden="true">☰</span>
+            </button>
+            <div className="workspace-heading">
+              <span>Workspace <i>/</i> {pageTitle(location.pathname)}</span>
+              <h1>{pageTitle(location.pathname)}</h1>
+            </div>
+          </div>
+          <div className="workspace-topbar-actions">
+            <form className="global-search" onSubmit={submitSearch} role="search">
+              <span aria-hidden="true">🔎</span>
+              <input
+                aria-label="Search applications"
+                onChange={(event) => updateSearch(event.target.value)}
+                placeholder="Search as you type…"
+                value={search}
+              />
+              <kbd>LIVE</kbd>
+            </form>
+            <button
+              aria-label={`Switch to ${theme === "dark" ? "light" : "dark"} mode`}
+              aria-pressed={theme === "dark"}
+              className="topbar-icon-button"
+              onClick={onToggleTheme}
+              title={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+              type="button"
+            >
+              {theme === "dark" ? "☼" : "◐"}
+            </button>
+            <span className="topbar-local-pill"><i className="live-dot" /> LOCAL</span>
+          </div>
+        </header>
+
+        {error ? <div className="workspace-error" role="alert">{error}</div> : null}
+        <Routes>
+          <Route path="/" element={<HomePage />} />
+          <Route path="/overview" element={<DashboardPage />} />
+          <Route path="/applications" element={<ApplicationsPage />} />
+          <Route path="/jobbot" element={<JobBotPage />} />
+          <Route
+            path="/settings"
+            element={
+              <SettingsPage
+                onAuthChange={onAuthChange}
+                profilePicture={auth.profilePicture}
+                username={auth.username ?? ""}
+              />
+            }
+          />
+          <Route path="*" element={<Navigate to="/" replace />} />
+        </Routes>
+        <footer className="app-footer">
+          <span>JobBot runs locally · Workbook: <code>data/applications.xlsm</code></span>
+          <span>Spring Boot workspace · Python bot workflows</span>
+        </footer>
       </div>
-    </header>
+    </div>
   );
 }
 
@@ -72,19 +278,7 @@ export function App() {
 
   return (
     <BrowserRouter>
-      <div className="dashboard-container">
-        <Header theme={theme} onToggle={toggleTheme} />
-        <Routes>
-          <Route path="/" element={<HomePage />} />
-          <Route path="/overview" element={<DashboardPage />} />
-          <Route path="/applications" element={<ApplicationsPage />} />
-          <Route path="*" element={<Navigate to="/" replace />} />
-        </Routes>
-        <footer className="app-footer">
-          <span>Reads and updates <code>data/applications.xlsm</code> on this computer.</span>
-          <span>No Excel process or macros are used by the browser dashboard.</span>
-        </footer>
-      </div>
+      <AuthGate onToggleTheme={toggleTheme} theme={theme} />
     </BrowserRouter>
   );
 }

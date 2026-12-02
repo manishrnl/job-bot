@@ -21,7 +21,10 @@ import your profile and run commands.
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- 🖥️ Node.js 20.19+ or 22.12+ is required for the React dashboard.
+- ☕ Java 21+ and Maven 3.9+ are required for the local Spring Boot workspace.
+- 🖥️ Node.js 20.19+ or 22.12+ is required to build the React dashboard.
+- Install Java from [Eclipse Temurin](https://adoptium.net/temurin/releases/) and Maven from
+  [Apache Maven](https://maven.apache.org/download.cgi) if they are not already on your PATH.
 - 🟩 Node.js 18+ only if you plan to use Claude Code, Gemini CLI, or Codex CLI.
 
 ### 2. 📦 Install dependencies
@@ -138,28 +141,49 @@ most recently tracked rows in a color-coded live feed, a seven-day application-v
 status-mix doughnut chart, and a `Light mode`/`Dark mode` selector. The dashboard is refreshed
 whenever the tracker writes to the workbook.
 
-## 🌐 Browser application dashboard
+## 🌐 Local JobBot browser workspace
 
-The responsive React dashboard reads `data/applications.xlsm` directly, without opening Excel. Its
-Home page explains the local application workspace and how it fits with the existing job-bot
-workflow; Overview presents pipeline metrics and recent activity; Applications provides the full
-workbook in searchable, sortable pages of 50 records. Job URLs and resume paths display as plain,
-navigable text. Drag a column edge (or focus it and use the arrow keys) to resize columns; widths
-are remembered in the browser. Click or hover a colored status badge to choose a new status.
-Status edits update only the Status cell in the workbook.
+On Windows, double-click **`Start JobBot.cmd`**. The launcher builds the React interface and Spring
+Boot backend, starts the existing Python workbook API, and opens the workspace in Microsoft Edge
+(or the default browser if Edge is unavailable). On first launch, create the JobBot account shown
+in the browser (one account per configured PostgreSQL database). The frontend and backend bind to
+`127.0.0.1`; the database may be remote. Spring Boot loads `DATABASE-URL`, `DATABASE-USERNAME`,
+and `DATABASE-PASSWORD` from the ignored root `.env` file (underscore-form names are also
+supported) and converts a `postgresql://` URL to JDBC format. The password is BCrypt-hashed by the
+backend before storage. Use **Settings → Stop local services** to close the dashboard and any
+Python API it started; an API that was already running is left untouched.
 
-After running the Python setup above, install the frontend dependencies once and start the local
-development servers from the repository root:
+The workspace includes Home, Overview, Applications, and Bot Studio:
+
+- Applications shows all workbook columns in searchable, sortable pages of 50 records. Global
+  search filters records as you type. Job URLs and resume paths are navigable text; resize columns
+  by dragging their edges. Status edits are written to `data/applications.xlsm`.
+- Bot Studio exposes curated controls for LinkedIn search/apply, Google Jobs discovery/document
+  preparation, resume generation, and LinkedIn sign-in. It does not expose a terminal or arbitrary
+  shell commands. Leave task fields blank to use values from `settings/job-search.yaml`,
+  `settings/application-settings.yaml`, and the saved profile; entered values override them for
+  that run. The live console colors log levels, follows output, and supports resizing and text-size
+  controls. LinkedIn submissions default to dry-run and require a separate confirmation for live
+  submissions.
+- Spring Boot handles local signup/login, task orchestration, and the browser UI. The existing
+  Python CLI and workbook API remain responsible for bot workflows and macro-safe `.xlsm` updates;
+  Python source files are not changed by the dashboard integration.
+
+For frontend development, install dependencies once, then start Spring Boot and Vite in separate
+terminals from the repository root:
 
 ```powershell
-npm install
-npm run dev
+npm install --prefix frontend-react-web-pages
+# Terminal 1
+mvn -f backend-spring\pom.xml spring-boot:run
+# Terminal 2
+npm --prefix frontend-react-web-pages run dev
 ```
 
-Open [http://127.0.0.1:5173](http://127.0.0.1:5173). For a production build, run `npm run build`,
-then `npm start` and open [http://127.0.0.1:8765](http://127.0.0.1:8765). Keep the workbook closed
-in Excel when editing statuses; the dashboard detects workbook changes and reports a conflict or
-lock instead of silently overwriting them.
+The Vite page is at [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies API requests to
+Spring Boot at `http://127.0.0.1:8080`. Keep the workbook closed in Excel while editing statuses;
+the Python API detects workbook changes and reports a conflict or lock instead of silently
+overwriting them. Logs are written to the ignored `output/dashboard/` folder.
 
 ## 🧪 Developer workflow
 
@@ -168,6 +192,8 @@ Activate the virtual environment created by the setup script, then run the test 
 ```powershell
 .\.venv\Scripts\Activate.ps1
 python -m unittest discover -s tests -v
+mvn -f backend-spring\pom.xml test
+npm --prefix frontend-react-web-pages run build
 ```
 
 On macOS/Linux, activate with `source .venv/bin/activate`. Do not commit `.env`, private profile,
