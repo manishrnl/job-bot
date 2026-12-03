@@ -20,21 +20,34 @@ PENDING_STATUSES = {"apply manually", "draft-saved", "draft-local", "pending"}
 ERROR_STATUSES = {"error", "stuck", "login error", "invalid url"}
 EXCLUDED_STATUSES = {"excluded", "low-fit", "low fit", "low-match", "low match"}
 STATUS_OPTIONS = (
+    "All",
     "Applied",
+    "Interested",
+    "To Apply",
     "Apply Manually",
     "Draft-Saved",
     "Draft-Local",
-    "Error",
-    "Stuck",
-    "Dry-Run",
-    "Excluded",
+    "Pending",
+    "On Hold",
+    "Interview",
+    "Interviewing",
+    "Assessment",
+    "Offer",
+    "Rejected",
+    "Withdrawn",
     "Closed",
     "External",
+    "Requires VISA",
+    "Needs 2+ Years Of Experience",
+    "Excluded",
     "Low-Fit",
     "Low-Match",
-    "Pending",
-    "Login Error",
+    "Stuck",
     "Invalid URL",
+    "Error",
+    "Other",
+    "Dry-Run",
+    "Login Error",
 )
 STATUS_COLORS = {
     "Applied": "#3b82f6",
@@ -267,7 +280,7 @@ class ApplicationWorkbook:
             _duplicate_flags(records, headers)
             for record in records:
                 record.pop("_raw", None)
-            statuses = sorted(
+            workbook_statuses = sorted(
                 {
                     str(record["values"].get(headers[_field_index(headers, {"status", "application status"})], "")).strip()
                     for record in records
@@ -276,10 +289,13 @@ class ApplicationWorkbook:
                 },
                 key=str.casefold,
             )
+            statuses = list(STATUS_OPTIONS)
+            known_statuses = {status.casefold() for status in statuses}
+            for status in workbook_statuses:
+                if status.casefold() not in known_statuses:
+                    statuses.append(status)
+                    known_statuses.add(status.casefold())
             status_col = _field_index(headers, {"status", "application status"})
-            for standard in STATUS_OPTIONS:
-                if standard.casefold() not in {status.casefold() for status in statuses}:
-                    statuses.append(standard)
 
             updated = dt.datetime.fromtimestamp(
                 self.path.stat().st_mtime, tz=dt.timezone.utc

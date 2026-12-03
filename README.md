@@ -12,8 +12,9 @@ applications on employer sites.
 
 ## 🧭 Setup sequence
 
-Follow these steps in order: install project dependencies first, configure credentials second, then
-import your profile and run commands.
+Complete the one-time setup below, then use the Windows launcher for the browser workspace. CLI
+commands are only needed for individual terminal workflows such as importing a profile or building
+a resume.
 
 ### 1. 🧰 Prerequisites
 
@@ -29,7 +30,8 @@ import your profile and run commands.
 
 ### 2. 📦 Install dependencies
 
-Clone the repository, enter the project directory, and run the platform setup script. It creates
+This is a one-time step on a new computer. Clone the repository, enter the project directory, and run
+the platform setup script. It creates
 `.venv`, installs packages from `requirements.txt`, installs Chromium for Playwright, and creates
 private, split configuration files under `settings/`.
 
@@ -143,12 +145,15 @@ whenever the tracker writes to the workbook.
 
 ## 🌐 Local JobBot browser workspace
 
-On Windows, double-click **`Start JobBot.cmd`**. The launcher builds the React interface and Spring
-Boot backend, starts the existing Python workbook API, and opens the workspace in Microsoft Edge
-(or the default browser if Edge is unavailable). On first launch, create the JobBot account shown
-in the browser (one account per configured PostgreSQL database). The frontend and backend bind to
-`127.0.0.1`; the database may be remote. Spring Boot loads `DATABASE-URL`, `DATABASE-USERNAME`,
-and `DATABASE-PASSWORD` from the ignored root `.env` file (underscore-form names are also
+On Windows, after the one-time prerequisites are configured, just double-click
+[`Launch JobBot.bat`](./Launch%20JobBot.bat). It creates `.env` and default private `settings/` files
+if they are missing, starts Spring Boot and React in named tabs in one Windows Terminal window, and
+opens the workspace in your default browser. It reuses installed dependencies and does not install
+or update packages. You still need to add any required credentials to `.env`. On first launch,
+create the JobBot account shown in the browser (one account per configured PostgreSQL database).
+The frontend and backend bind to `127.0.0.1`; the database may be remote. Spring Boot loads
+`DATABASE-URL`, `DATABASE-USERNAME`, and `DATABASE-PASSWORD` from the ignored root `.env` file
+(underscore-form names are also
 supported) and converts a `postgresql://` URL to JDBC format. The password is BCrypt-hashed by the
 backend before storage. Use **Settings → Stop local services** to close the dashboard and any
 Python API it started; an API that was already running is left untouched.
@@ -179,6 +184,10 @@ mvn -f backend-spring\pom.xml spring-boot:run
 # Terminal 2
 npm --prefix frontend-react-web-pages run dev
 ```
+
+The commands above are for frontend development. For normal Windows use, launch the workspace with
+[`Launch JobBot.bat`](./Launch%20JobBot.bat); Windows Terminal, Java, Maven, Node.js, the Python
+virtual environment, and frontend dependencies must already be configured.
 
 The Vite page is at [http://127.0.0.1:5173](http://127.0.0.1:5173) and proxies API requests to
 Spring Boot at `http://127.0.0.1:8080`. Keep the workbook closed in Excel while editing statuses;

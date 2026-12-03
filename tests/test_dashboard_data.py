@@ -153,6 +153,49 @@ class TestApplicationDashboardData(unittest.TestCase):
         self.assertEqual(worksheet["B3"].value, "Applied")
         workbook.close()
 
+    def test_application_lifecycle_statuses_are_available_for_updates(self):
+        snapshot = self.service.snapshot()
+        expected_statuses = [
+            "All",
+            "Applied",
+            "Interested",
+            "To Apply",
+            "Apply Manually",
+            "Draft-Saved",
+            "Draft-Local",
+            "Pending",
+            "On Hold",
+            "Interview",
+            "Interviewing",
+            "Assessment",
+            "Offer",
+            "Rejected",
+            "Withdrawn",
+            "Closed",
+            "External",
+            "Requires VISA",
+            "Needs 2+ Years Of Experience",
+            "Excluded",
+            "Low-Fit",
+            "Low-Match",
+            "Stuck",
+            "Invalid URL",
+            "Error",
+            "Other",
+        ]
+        self.assertEqual(snapshot["statuses"][:len(expected_statuses)], expected_statuses)
+        self.assertTrue({"Dry-Run", "Login Error"}.issubset(snapshot["statuses"]))
+
+        updated_version = self.service.update_status(
+            snapshot["rows"][0]["id"], "Interviewing", snapshot["version"]
+        )
+        updated = self.service.snapshot()
+        self.assertNotEqual(updated_version, snapshot["version"])
+        self.assertEqual(updated["rows"][0]["values"]["Status"], "Interviewing")
+        filtered = self.service.list_applications(status_filter="Interviewing")
+        self.assertEqual(filtered["total"], 1)
+        self.assertEqual(filtered["rows"][0]["values"]["Status"], "Interviewing")
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1140,6 +1140,20 @@ a.kpi-card {
   gap: 8px;
 }
 
+.applications-toolbar .table-toolbar-heading {
+  width: 100%;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.applications-toolbar-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
 .filter-pills {
   display: flex;
   align-items: center;
@@ -1312,10 +1326,25 @@ a.kpi-card {
 
 .st-applied { background: linear-gradient(135deg, #3b82f6, #1d4ed8); }
 .st-manual { background: linear-gradient(135deg, #f59e0b, #d97706); }
+.st-interview { background: linear-gradient(135deg, #0ea5e9, #0369a1); }
+.st-offer { background: linear-gradient(135deg, #22c55e, #15803d); }
+.st-rejected { background: linear-gradient(135deg, #ef4444, #b91c1c); }
 .st-error { background: linear-gradient(135deg, #ef4444, #b91c1c); }
+.st-stuck {
+  background: linear-gradient(135deg, #fee2e2, #fecaca);
+  color: #991b1b;
+}
 .st-excluded { background: linear-gradient(135deg, #64748b, #475569); }
 .st-closed { background: linear-gradient(135deg, #10b981, #047857); }
+.st-external { background: linear-gradient(135deg, #10b981, #047857); }
 .st-other { background: linear-gradient(135deg, #8b5cf6, #6d28d9); }
+
+.applications-main .st-applied { background: linear-gradient(135deg, #22c55e, #15803d); }
+.applications-main .st-manual {
+  background: linear-gradient(135deg, #bae6fd, #7dd3fc);
+  color: #0c4a6e;
+}
+.applications-main .st-closed { background: linear-gradient(135deg, #64748b, #475569); }
 
 .score-badge {
   display: inline-flex;
@@ -1446,6 +1475,10 @@ a.kpi-card {
 
 .table-card {
   padding: 16px;
+}
+
+.applications-main .table-card:hover {
+  transform: none;
 }
 
 .applications-toolbar {

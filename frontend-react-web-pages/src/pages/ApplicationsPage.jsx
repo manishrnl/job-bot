@@ -7,8 +7,35 @@ import { ErrorState, LoadingState } from "../components/LoadingState";
 import { PageHeading } from "../components/PageHeading";
 import { ScoreBadge, StatusBadge } from "../components/StatusBadge";
 import { findRowHeader, formatDate, isResumeHeader, isUrlHeader, normalizeHeader, resumeUrl, textValue, } from "../utils";
-const FILTERS = ["ALL", "Applied", "Pending","Stuck","Invalid URL", "Error", "Excluded", "Other","Apply" +
-" Manually","Draft Local","Draft Saved"];
+const FILTERS = [
+    "ALL",
+    "Applied",
+    "Interested",
+    "To Apply",
+    "Apply Manually",
+    "Draft-Saved",
+    "Draft-Local",
+    "Pending",
+    "On Hold",
+    "Interview",
+    "Interviewing",
+    "Assessment",
+    "Offer",
+    "Rejected",
+    "Withdrawn",
+    "Closed",
+    "External",
+    "Requires VISA",
+    "Needs 2+ Years Of Experience",
+    "Excluded",
+    "Low-Fit",
+    "Low-Match",
+    "Stuck",
+    "Invalid URL",
+    "Error",
+    "Other",
+];
+const DEFAULT_STATUS_OPTIONS = FILTERS.map((filter) => filter === "ALL" ? "All" : filter);
 const COLUMN_WIDTHS_STORAGE_KEY = "jobbot-dashboard-application-column-widths";
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 800;
@@ -175,7 +202,7 @@ function StatusPicker({ value, statuses, busy, jobLabel, onChange, rowNumber, })
                         triggerRef.current?.focus();
                     }, type: "button", children: status }, status))) }), document.body) : null] }));
 }
-function ApplicationCell({ row, header, statuses, busy, onStatusChange, }) {
+function ApplicationCell({ row, header, statuses, busy, onStatusChange, onCopyResumePath, }) {
     const value = row.values[header];
     if (isStatusHeader(header)) {
         const current = String(value ?? "");
@@ -186,7 +213,7 @@ function ApplicationCell({ row, header, statuses, busy, onStatusChange, }) {
     if (isUrlHeader(header)) {
         const href = row.links[header];
         if (href) {
-            return (_jsx("td", { children: _jsx("a", { className: "plain-text-link", href: href, rel: "noopener noreferrer", target: "_blank", children: textValue(value) === "—" ? href : textValue(value) }) }));
+            return (_jsx("td", { children: _jsx("a", { className: "plain-text-link", href: href, onClick: () => { void onCopyResumePath(row); }, rel: "noopener noreferrer", target: "_blank", title: "Open LinkedIn job and copy resume path", children: textValue(value) === "—" ? href : textValue(value) }) }));
         }
     }
     if (isResumeHeader(header) && String(value ?? "").toLowerCase().endsWith(".pdf")) {
@@ -206,11 +233,77 @@ function ApplicationCell({ row, header, statuses, busy, onStatusChange, }) {
     const isNote = ["note", "notes", "reason"].includes(normalizeHeader(header));
     return (_jsx("td", { className: isNote ? "note-cell" : "", title: String(value ?? ""), children: textValue(value) }));
 }
-function ApplicationTable({ data, sort, direction, busyId, columnWidths, onColumnResize, onSort, onStatusChange, }) {
+function ApplicationTable({ data, sort, direction, busyId, columnWidths, onColumnResize, onSort, onStatusChange, onCopyResumePath, }) {
     const tableWidth = Math.max(1450, 48 + data.headers.reduce((total, header) => total + (columnWidths[header] ?? defaultColumnWidth(header)), 0));
-    return (_jsx("div", { className: "all-data-table-wrap", children: _jsxs("table", { className: "feed-table all-data-table", style: { width: tableWidth }, children: [_jsxs("colgroup", { children: [_jsx("col", { style: { width: 48 } }), data.headers.map((header) => (_jsx("col", { style: { width: columnWidths[header] ?? defaultColumnWidth(header) } }, header)))] }), _jsx("thead", { children: _jsxs("tr", { children: [_jsx("th", { className: "row-number-heading", children: "#" }), data.headers.map((header) => (_jsxs("th", { "aria-sort": sort === header
-                                    ? direction === "asc" ? "ascending" : "descending"
-                                    : "none", children: [_jsx("div", { className: "column-heading-content", children: _jsx(SortButton, { active: sort === header, direction: direction, header: header, onClick: () => onSort(header) }) }), _jsx(ColumnResizeHandle, { header: header, onResize: (width) => onColumnResize(header, width), width: columnWidths[header] ?? defaultColumnWidth(header) })] }, header)))] }) }), _jsxs("tbody", { children: [data.rows.map((row) => (_jsxs("tr", { "aria-busy": busyId === row.id, children: [_jsx("td", { className: "row-number", children: row.excel_row - 1 }), data.headers.map((header) => (_jsx(ApplicationCell, { busy: busyId === row.id, header: header, onStatusChange: onStatusChange, row: row, statuses: data.statuses }, header)))] }, row.id))), !data.rows.length ? (_jsx("tr", { children: _jsx("td", { className: "empty-table", colSpan: data.headers.length + 1, children: "No applications match the current search and filters." }) })) : null] })] }) }));
+    const statuses = Array.from(new Map(
+        [...DEFAULT_STATUS_OPTIONS, ...data.statuses].map((status) => [status.toLowerCase(), status]),
+    ).values());
+    return (
+        <div className="all-data-table-wrap">
+            <table className="feed-table all-data-table" style={{ width: tableWidth }}>
+                <colgroup>
+                    <col style={{ width: 48 }} />
+                    {data.headers.map((header) => (
+                        <col key={header} style={{ width: columnWidths[header] ?? defaultColumnWidth(header) }} />
+                    ))}
+                </colgroup>
+                <thead>
+                    <tr>
+                        <th className="row-number-heading">#</th>
+                        {data.headers.map((header) => (
+                            <th
+                                key={header}
+                                aria-sort={
+                                    sort === header
+                                        ? direction === "asc" ? "ascending" : "descending"
+                                        : "none"
+                                }
+                            >
+                                <div className="column-heading-content">
+                                    <SortButton
+                                        active={sort === header}
+                                        direction={direction}
+                                        header={header}
+                                        onClick={() => onSort(header)}
+                                    />
+                                </div>
+                                <ColumnResizeHandle
+                                    header={header}
+                                    onResize={(width) => onColumnResize(header, width)}
+                                    width={columnWidths[header] ?? defaultColumnWidth(header)}
+                                />
+                            </th>
+                        ))}
+                    </tr>
+                </thead>
+                <tbody>
+                    {data.rows.map((row) => (
+                        <tr key={row.id} aria-busy={busyId === row.id}>
+                            <td className="row-number">{row.excel_row - 1}</td>
+                            {data.headers.map((header) => (
+                                <ApplicationCell
+                                    key={header}
+                                    busy={busyId === row.id}
+                                    header={header}
+                                    onCopyResumePath={onCopyResumePath}
+                                    onStatusChange={onStatusChange}
+                                    row={row}
+                                    statuses={statuses}
+                                />
+                            ))}
+                        </tr>
+                    ))}
+                    {!data.rows.length ? (
+                        <tr>
+                            <td className="empty-table" colSpan={data.headers.length + 1}>
+                                No applications match the current search and filters.
+                            </td>
+                        </tr>
+                    ) : null}
+                </tbody>
+            </table>
+        </div>
+    );
 }
 export function ApplicationsPage() {
     const pageSize = 50;
@@ -305,13 +398,119 @@ export function ApplicationsPage() {
             setBusyId(null);
         }
     };
+    const handleCopyResumePath = async (row) => {
+        const resumeHeader = data?.headers.find((header) => isResumeHeader(header));
+        const resumePath = resumeHeader ? String(row.values[resumeHeader] ?? "").trim() : "";
+        if (!resumePath || resumePath === "—") {
+            setNotice("");
+            setError("No resume file path is available for this application.");
+            return;
+        }
+        try {
+            await navigator.clipboard.writeText(resumePath);
+            setError("");
+            setNotice("Copied resume path to clipboard.");
+        }
+        catch {
+            setNotice("");
+            setError("Could not copy the resume path. Check browser clipboard permissions.");
+        }
+    };
     if (!data && error) {
         return _jsx(ErrorState, { message: error, onRetry: () => setReload((value) => value + 1) });
     }
     if (!data)
         return _jsx(LoadingState, { label: "Reading applications.xlsm\u2026" });
     const statusHeader = data.headers.find((header) => isStatusHeader(header));
-    return (_jsxs("main", { className: "applications-main", children: [_jsx(PageHeading, { actions: _jsx(Link, { className: "button button-secondary", to: "/overview", children: "\u2190 Back to overview" }), description: "Search, filter, open job links, and update a job's status in the source workbook.", eyebrow: "APPLICATION TRACKER", title: "All applications" }), _jsxs("section", { className: "interactive-card table-card", children: [_jsxs("div", { className: "table-toolbar applications-toolbar", children: [_jsxs("div", { className: "table-toolbar-heading", children: [_jsxs("div", { className: "live-indicator", children: [_jsx("span", { className: "live-dot" }), "SOURCE: DATA/APPLICATIONS.XLSM"] }), _jsx("span", { className: "row-count", children: rowCountLabel })] }), _jsx("div", { className: "filter-pills", role: "group", "aria-label": "Filter applications by status", children: FILTERS.map((item) => (_jsx("button", { className: `filter-btn${filter.toLowerCase() === item.toLowerCase() ? " active" : ""}`, onClick: () => updateFilter(item), type: "button", children: item === "ALL" ? "All" : item }, item))) })] }), notice ? _jsx("div", { className: "success-banner", role: "status", children: notice }) : null, error ? _jsx("div", { className: "inline-warning", role: "alert", children: error }) : null, !statusHeader ? (_jsx("div", { className: "inline-warning", role: "status", children: "This workbook is missing a Status column; status editing is unavailable." })) : null, _jsx(ApplicationTable, { busyId: busyId, columnWidths: columnWidths, data: data, direction: direction, onColumnResize: (header, width) => {
-                            setColumnWidths((current) => ({ ...current, [header]: width }));
-                        }, onSort: handleSort, onStatusChange: handleStatusChange, sort: sort }), _jsxs("div", { className: "pagination-bar", children: [_jsxs("span", { children: ["Page ", data.page, " of ", Math.max(data.totalPages, 1), " \u00B7 ", data.total.toLocaleString(), " applications"] }), _jsxs("div", { className: "pagination-actions", children: [_jsx("button", { className: "button button-secondary", disabled: data.page <= 1, onClick: () => setPage((current) => Math.max(1, current - 1)), type: "button", children: "Previous" }), _jsx("button", { className: "button button-secondary", disabled: !data.totalPages || data.page >= data.totalPages, onClick: () => setPage((current) => current + 1), type: "button", children: "Next" })] })] })] }), _jsx("p", { className: "table-note", children: "Showing 50 applications per page. Drag a column edge or focus it and use the arrow keys to resize. Hover or click a colored status badge to choose a new value. Close Excel before changing statuses." })] }));
+    return (
+        <main className="applications-main">
+            <PageHeading
+                actions={<Link className="button button-secondary" to="/overview">← Back to overview</Link>}
+                description="Search, filter, open job links, and update a job's status in the source workbook."
+                eyebrow="APPLICATION TRACKER"
+                title="All applications"
+            />
+            <section className="interactive-card table-card">
+                <div className="table-toolbar applications-toolbar">
+                    <div className="table-toolbar-heading">
+                        <div className="live-indicator">
+                            <span className="live-dot" />
+                            SOURCE: DATA/APPLICATIONS.XLSM
+                        </div>
+                        <div className="applications-toolbar-meta">
+                            <span className="row-count">{rowCountLabel}</span>
+                            <button
+                                aria-label="Refresh applications"
+                                className="button button-secondary"
+                                onClick={() => setReload((value) => value + 1)}
+                                title="Refresh applications from the backend"
+                                type="button"
+                            >
+                                ↻ Refresh
+                            </button>
+                        </div>
+                    </div>
+                    <div className="filter-pills" role="group" aria-label="Filter applications by status">
+                        {FILTERS.map((item) => (
+                            <button
+                                key={item}
+                                className={`filter-btn${filter.toLowerCase() === item.toLowerCase() ? " active" : ""}`}
+                                onClick={() => updateFilter(item)}
+                                type="button"
+                            >
+                                {item === "ALL" ? "All" : item}
+                            </button>
+                        ))}
+                    </div>
+                </div>
+                {notice ? <div className="success-banner" role="status">{notice}</div> : null}
+                {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+                {!statusHeader ? (
+                    <div className="inline-warning" role="status">
+                        This workbook is missing a Status column; status editing is unavailable.
+                    </div>
+                ) : null}
+                <ApplicationTable
+                    busyId={busyId}
+                    columnWidths={columnWidths}
+                    data={data}
+                    direction={direction}
+                    onCopyResumePath={handleCopyResumePath}
+                    onColumnResize={(header, width) => {
+                        setColumnWidths((current) => ({ ...current, [header]: width }));
+                    }}
+                    onSort={handleSort}
+                    onStatusChange={handleStatusChange}
+                    sort={sort}
+                />
+                <div className="pagination-bar">
+                    <span>
+                        Page {data.page} of {Math.max(data.totalPages, 1)} · {data.total.toLocaleString()} applications
+                    </span>
+                    <div className="pagination-actions">
+                        <button
+                            className="button button-secondary"
+                            disabled={data.page <= 1}
+                            onClick={() => setPage((current) => Math.max(1, current - 1))}
+                            type="button"
+                        >
+                            Previous
+                        </button>
+                        <button
+                            className="button button-secondary"
+                            disabled={!data.totalPages || data.page >= data.totalPages}
+                            onClick={() => setPage((current) => current + 1)}
+                            type="button"
+                        >
+                            Next
+                        </button>
+                    </div>
+                </div>
+            </section>
+            <p className="table-note">
+                Showing 50 applications per page. Drag a column edge or focus it and use the arrow keys to resize.
+                Hover or click a colored status badge to choose a new value. Close Excel before changing statuses.
+            </p>
+        </main>
+    );
 }
