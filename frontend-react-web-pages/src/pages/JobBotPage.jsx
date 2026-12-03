@@ -10,7 +10,7 @@ import { PageHeading } from "../components/PageHeading";
 const ACTIONS = [
   {
     id: "LINKEDIN_SEARCH",
-    label: "Search LinkedIn",
+    label: "Scrape Jobs from LinkedIn",
     description: "Discover matching jobs without submitting applications.",
   },
   {
@@ -20,12 +20,12 @@ const ACTIONS = [
   },
   {
     id: "GOOGLE_JOBS",
-    label: "Google Jobs",
+    label: "Scrape jobs from Google",
     description: "Discover jobs or prepare documents for manual applications.",
   },
   {
     id: "BUILD_RESUME",
-    label: "Build master resume",
+    label: "Build master resume directly from job URL",
     description: "Use the existing profile and resume workflow for a target role.",
   },
   {
