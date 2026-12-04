@@ -127,6 +127,13 @@ local date format without a time zone. Workbooks include the supplied
 [`FormatApplicationHistory.bas`](./macros/FormatApplicationHistory.bas) macro; `Auto_Open` applies
 formatting and Edge links when Excel allows macros. The macro does not submit applications or access
 the network. Run it again after tracker updates if you want to refresh formatting after rows are sorted.
+It also removes rows whose `Resume PDF` value is exactly `N/A` when the workbook opens. To remove
+such rows immediately when entered or pasted, import the `.bas` file and paste the event code from
+[`ApplicationsWorksheetChange.txt`](./macros/ApplicationsWorksheetChange.txt) into the `Applications`
+worksheet code module in the VBA editor. Save the workbook as `.xlsm` and enable macros; formulas
+that recalculate to `N/A` do not trigger Excel's worksheet-change event.
+The dashboard's `/api/applications` response also omits whole rows with an exact `N/A` resume value;
+this API filter does not delete or modify the source workbook.
 
 Existing `.xlsx` and formatted workbook data is copied into the macro-enabled workbook on the next
 tracker write; the source workbook is left unchanged. Only enable macros in a workbook you trust.

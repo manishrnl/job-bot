@@ -26,27 +26,27 @@ class TestApplicationDashboardData(unittest.TestCase):
         ])
         today = date.today()
         worksheet.append([
-            "https://www.linkedin.com/jobs/view/101/", "Applied", "N/A", "Applied today",
+            "https://www.linkedin.com/jobs/view/101/", "Applied", "resumes/101.pdf", "Applied today",
             today, 92, 82, "Backend Engineer", "Acme", '=IF(COUNTIF($A:$A,A2)>1,"Duplicate","")',
         ])
         worksheet["A2"].hyperlink = (
             "microsoft-edge:https://www.linkedin.com/jobs/view/101/"
         )
         worksheet.append([
-            "https://www.linkedin.com/jobs/view/202/", "Apply Manually", "N/A", "Needs review",
+            "https://www.linkedin.com/jobs/view/202/", "Apply Manually", "resumes/202.pdf", "Needs review",
             today, 80, 65, "Platform Engineer", "Beta", '=IF(COUNTIF($A:$A,A3)>1,"Duplicate","")',
         ])
         worksheet.append([
-            "https://www.linkedin.com/jobs/view/303/", "Error", "N/A", "Retry",
+            "https://www.linkedin.com/jobs/view/303/", "Error", "resumes/303.pdf", "Retry",
             today, 70, 40, "QA Engineer", "Gamma", '=IF(COUNTIF($A:$A,A4)>1,"Duplicate","")',
         ])
         worksheet.append([
-            "https://www.linkedin.com/jobs/view/404/", "Excluded", "N/A", "Not a fit",
+            "https://www.linkedin.com/jobs/view/404/", "Excluded", "resumes/404.pdf", "Not a fit",
             today - timedelta(days=1), "-", "-", "Senior Engineer", "Delta",
             '=IF(COUNTIF($A:$A,A5)>1,"Duplicate","")',
         ])
         worksheet.append([
-            "https://www.linkedin.com/jobs/view/202/", "Draft-Saved", "N/A", "Saved draft",
+            "https://www.linkedin.com/jobs/view/202/", "Draft-Saved", "resumes/202.pdf", "Saved draft",
             today - timedelta(days=2), 88, 75, "Platform Engineer", "Beta",
             '=IF(COUNTIF($A:$A,A6)>1,"Duplicate","")',
         ])
@@ -91,6 +91,24 @@ class TestApplicationDashboardData(unittest.TestCase):
         self.assertEqual(len(result["rows"]), 1)
         self.assertEqual(result["rows"][0]["values"]["Job title"], "Platform Engineer")
 
+    def test_application_list_skips_na_resume_rows_before_pagination(self):
+        workbook = load_workbook(self.path)
+        worksheet = workbook["Applications"]
+        worksheet["C2"] = "  n/a "
+        workbook.save(self.path)
+        workbook.close()
+
+        result = self.service.list_applications(page=1, page_size=4)
+
+        self.assertEqual(result["total"], 4)
+        self.assertEqual(len(result["rows"]), 4)
+        self.assertTrue(
+            all(
+                str(row["values"]["Resume PDF"]).strip().casefold() != "n/a"
+                for row in result["rows"]
+            )
+        )
+
     def test_application_list_filters_other_statuses(self):
         snapshot = self.service.snapshot()
         target = snapshot["rows"][3]
@@ -108,7 +126,7 @@ class TestApplicationDashboardData(unittest.TestCase):
             worksheet.append([
                 f"https://www.linkedin.com/jobs/view/{1000 + index}/",
                 "Applied",
-                "N/A",
+                f"resumes/{1000 + index}.pdf",
                 "",
                 date.today(),
                 75,

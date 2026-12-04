@@ -1,0 +1,6 @@
+Paste this code into the Applications worksheet code module in the VBA editor
+(not into a standard module):
+
+Private Sub Worksheet_Change(ByVal Target As Range)
+    DeleteNARowsForChangedCells Me, Target
+End Sub

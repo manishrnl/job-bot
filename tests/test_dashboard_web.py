@@ -73,6 +73,28 @@ class TestDashboardHTTP(unittest.TestCase):
         self.assertEqual(workbook["Applications"]["B2"].value, "Applied")
         workbook.close()
 
+    def test_api_applications_skips_rows_with_na_resume(self):
+        workbook = load_workbook(self.workbook_path)
+        worksheet = workbook["Applications"]
+        worksheet["E1"] = "Resume PDF"
+        worksheet["E2"] = "resumes/101.pdf"
+        worksheet.append([
+            "https://www.linkedin.com/jobs/view/202/",
+            "Applied",
+            "2026-01-03",
+            "QA Engineer",
+            "N/A",
+        ])
+        workbook.save(self.workbook_path)
+        workbook.close()
+
+        with urlopen(f"{self.base_url}/api/applications") as response:
+            applications = json.load(response)
+
+        self.assertEqual(applications["total"], 1)
+        self.assertEqual(len(applications["rows"]), 1)
+        self.assertEqual(applications["rows"][0]["values"]["Resume PDF"], "resumes/101.pdf")
+
     def test_status_update_rejects_non_local_origin(self):
         request = Request(
             f"{self.base_url}/api/applications/status",

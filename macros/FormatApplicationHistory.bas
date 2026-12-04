@@ -4,6 +4,7 @@ Option Explicit
 Public Sub Auto_Open()
     Dim openingSheet As Worksheet
     Set openingSheet = ActiveSheet
+    DeleteNARows
     ApplyApplicationHistoryFormatting
     If Not openingSheet Is Nothing Then openingSheet.Activate
 End Sub
@@ -287,4 +288,84 @@ Private Function FindHeaderColumn(ws As Worksheet, ParamArray headerNames() As V
             End If
         Next candidate
     Next columnIndex
+End Function
+
+Public Sub DeleteNARows()
+    Dim ws As Worksheet
+    Dim col As Range
+    Dim i As Long
+    Dim prevEnableEvents As Boolean
+    Dim errorNumber As Long
+    Dim errorDescription As String
+    Dim errorSource As String
+
+    prevEnableEvents = Application.EnableEvents
+    Err.Clear
+    On Error GoTo CleanUp
+    Application.EnableEvents = False
+    Set ws = ThisWorkbook.Worksheets("Applications")
+    Set col = ws.Rows(1).Find(What:="Resume PDF", LookIn:=xlValues, LookAt:=xlWhole, _
+        SearchOrder:=xlByColumns, SearchDirection:=xlNext, MatchCase:=False)
+
+    If col Is Nothing Then
+        MsgBox "Column 'Resume PDF' not found on the Applications sheet!"
+        GoTo CleanUp
+    End If
+
+    For i = ws.Cells(ws.Rows.Count, col.Column).End(xlUp).Row To 2 Step -1
+        If IsNACell(ws.Cells(i, col.Column)) Then
+            ws.Rows(i).Delete
+        End If
+    Next i
+
+CleanUp:
+    errorNumber = Err.Number
+    errorDescription = Err.Description
+    errorSource = Err.Source
+    Application.EnableEvents = prevEnableEvents
+    If errorNumber <> 0 Then Err.Raise errorNumber, errorSource, errorDescription
+End Sub
+
+Public Sub DeleteNARowsForChangedCells(ByVal ws As Worksheet, ByVal Target As Range)
+    Dim col As Range
+    Dim changedResumeCells As Range
+    Dim i As Long
+    Dim prevEnableEvents As Boolean
+    Dim errorNumber As Long
+    Dim errorDescription As String
+    Dim errorSource As String
+
+    Set col = ws.Rows(1).Find(What:="Resume PDF", LookIn:=xlValues, LookAt:=xlWhole, _
+        SearchOrder:=xlByColumns, SearchDirection:=xlNext, MatchCase:=False)
+    If col Is Nothing Then
+        MsgBox "Column 'Resume PDF' not found on the " & ws.Name & " sheet!"
+        Exit Sub
+    End If
+
+    Set changedResumeCells = Application.Intersect(Target, ws.Columns(col.Column))
+    If changedResumeCells Is Nothing Then Exit Sub
+
+    prevEnableEvents = Application.EnableEvents
+    Err.Clear
+    On Error GoTo CleanUp
+    Application.EnableEvents = False
+
+    For i = ws.Cells(ws.Rows.Count, col.Column).End(xlUp).Row To 2 Step -1
+        If Not Application.Intersect(changedResumeCells, ws.Cells(i, col.Column)) Is Nothing Then
+            If IsNACell(ws.Cells(i, col.Column)) Then ws.Rows(i).Delete
+        End If
+    Next i
+
+CleanUp:
+    errorNumber = Err.Number
+    errorDescription = Err.Description
+    errorSource = Err.Source
+    Application.EnableEvents = prevEnableEvents
+    If errorNumber <> 0 Then Err.Raise errorNumber, errorSource, errorDescription
+End Sub
+
+Private Function IsNACell(ByVal cell As Range) As Boolean
+    If Not IsError(cell.Value2) Then
+        IsNACell = (StrComp(Trim$(CStr(cell.Value2)), "N/A", vbTextCompare) = 0)
+    End If
 End Function

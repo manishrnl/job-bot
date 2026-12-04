@@ -335,6 +335,14 @@ class ApplicationWorkbook:
     ) -> dict[str, object]:
         snapshot = self.snapshot()
         rows = list(snapshot["rows"])
+        resume_index = _field_index(snapshot["headers"], {"resume pdf", "resume", "cv"})
+        if resume_index is not None:
+            resume_header = snapshot["headers"][resume_index]
+            rows = [
+                row for row in rows
+                if str(row["values"].get(resume_header) or "").strip().casefold() != "n/a"
+            ]
+
         query = search.strip().casefold()
         filter_value = status_filter.strip().casefold()
         if query:
