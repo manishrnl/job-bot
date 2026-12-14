@@ -270,7 +270,6 @@ export function JobBotPage() {
                   <label>
                     <span>Maximum jobs <span className="optional-label">Optional</span></span>
                     <input
-                      max={25}
                       min={1}
                       onChange={(event) => {
                         const value = event.target.value;

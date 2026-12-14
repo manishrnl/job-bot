@@ -18,29 +18,31 @@ a resume.
 
 ### 1. 🧰 Prerequisites
 
-- 🐍 Python 3.10 or later.
+- 🐍 Python 3.12 or later, ☕ Java 21 JDK, Maven 3.9+, Node.js LTS, and PowerShell 7.
+- 🪟 On Windows, `winget` (App Installer) and an internet connection are required for automatic
+  installation. The first launch requests administrator approval to install these tools system-wide
+  and configure `JAVA_HOME`, `MAVEN_HOME`, and `PATH`.
+- 🧠 IntelliJ IDEA Community is installed by the Windows setup for development; it is not required
+  to run the application.
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- ☕ Java 21+ and Maven 3.9+ are required for the local Spring Boot workspace.
-- 🖥️ Node.js 20.19+ or 22.12+ is required to build the React dashboard.
-- Install Java from [Eclipse Temurin](https://adoptium.net/temurin/releases/) and Maven from
-  [Apache Maven](https://maven.apache.org/download.cgi) if they are not already on your PATH.
 - 🟩 Node.js 18+ only if you plan to use Claude Code, Gemini CLI, or Codex CLI.
 
-### 2. 📦 Install dependencies
+### 2. 📦 Install and launch
 
-This is a one-time step on a new computer. Clone the repository, enter the project directory, and run
-the platform setup script. It creates
-`.venv`, installs packages from `requirements.txt`, installs Chromium for Playwright, and creates
-private, split configuration files under `settings/`.
+On Windows, double-click [`Launch JobBot.bat`](./Launch%20JobBot.bat). On first run it installs
+missing system tools with `winget`, downloads and verifies Maven from Apache, creates `.venv`,
+installs `requirements.txt` and Playwright Chromium, creates `.env` and private YAML files under
+`settings/`, installs React dependencies, then starts the Spring Boot and React services and opens
+the dashboard. Subsequent runs reuse the installed tools and project dependencies.
 
 **Windows (PowerShell):**
 
 ```powershell
 git clone https://github.com/manishrnl/job-bot.git
-cd jobbot
-powershell -ExecutionPolicy Bypass -File setup.ps1
+cd job-bot
+powershell -ExecutionPolicy Bypass -File setup.ps1 -Launch
 ```
 
 **macOS / Linux:**

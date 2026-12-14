@@ -2,31 +2,40 @@
 
 ## ✅ Requirements
 
-- 🐍 Python 3.10 or later.
+- 🪟 Windows first-run setup requires `winget` (App Installer), an internet connection, and
+  administrator approval to install the system-wide toolchain and update `JAVA_HOME`, `MAVEN_HOME`,
+  and `PATH`.
+- 🐍 Python 3.12 or later, ☕ Java 21 JDK, Maven 3.9+, Node.js LTS, and PowerShell 7 are installed
+  automatically by the Windows launcher when missing. IntelliJ IDEA Community is also installed
+  for development.
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- ☕ Java 21+ and Maven 3.9+ are required for the local browser workspace.
-- 🖥️ Node.js 20.19+ or 22.12+ is required to build the React interface.
-- Install Java from [Eclipse Temurin](https://adoptium.net/temurin/releases/) and Maven from
-  [Apache Maven](https://maven.apache.org/download.cgi) if needed.
 - 🧠 Node.js 18+ is only required if you install a CLI-based AI backend.
 
 ## 📦 Install
 
-### 🪟 Windows (PowerShell)
+### 🪟 Windows
 
 ```powershell
-git clone https://github.com/manishrnl/job-bot.git; cd jobbot
-powershell -ExecutionPolicy Bypass -File setup.ps1
+git clone https://github.com/manishrnl/job-bot.git
+cd job-bot
+& ".\Launch JobBot.bat"
 ```
+
+The first launch provisions missing tools through `winget` (Maven is downloaded from Apache and
+SHA-512 verified), installs Python and frontend dependencies, creates `.env` and private YAML files
+in `settings/`, starts the dashboard, waits for it to become healthy, and opens it. It asks for
+administrator approval only when system-wide installation or environment-variable updates are
+needed. To prepare the project without starting the services, run
+`powershell -ExecutionPolicy Bypass -File setup.ps1`.
 
 Use `.\jb` for commands on Windows.
 
 ### 🐧 macOS / Linux
 
 ```bash
-git clone https://github.com/manishrnl/job-bot.git && cd jobbot
+git clone https://github.com/manishrnl/job-bot.git && cd job-bot
 ./setup.sh
 ```
 

@@ -55,6 +55,8 @@ class TestSplitSettings(unittest.TestCase):
             self.assertEqual(loaded["country"]["home_country"], "Ghana")
             self.assertTrue((settings / "personal-details.yaml").exists())
             self.assertTrue((settings / "job-search.yaml").exists())
+            for name in config.CONFIG_PARTS:
+                self.assertTrue((settings / name).is_file(), name)
 
     def test_dotenv_credentials_override_yaml_at_runtime(self):
         with tempfile.TemporaryDirectory() as temp:

@@ -41,6 +41,14 @@ class JobCommandBuilderTest {
   }
 
   @Test
+  void linkedinSearchAcceptsJobLimitsAbovePreviousMaximum() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.LINKEDIN_SEARCH, "", "", 1000, "", true, false, false));
+
+    assertTrue(command.containsAll(List.of("--limit", "1000")));
+  }
+
+  @Test
   void buildResumeWithoutRoleUsesSavedSettings() {
     List<String> command = builder.build(new JobTaskRequest(
         JobAction.BUILD_RESUME, "", "", null, "", true, false, false));
