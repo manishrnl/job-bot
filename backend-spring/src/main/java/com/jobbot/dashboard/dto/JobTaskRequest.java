@@ -8,10 +8,10 @@ import jakarta.validation.constraints.Size;
 public record JobTaskRequest(
     JobAction action,
     @Size(max = 300) String keywords,
+    @Size(max = 2048) String url,
     @Size(max = 120) String location,
     @Min(1) Integer limit,
     @Pattern(regexp = "^(30m|1h|6h|24h|3d|1w)?$", message = "Choose a supported posted-time filter.")
     String posted,
     boolean dryRun,
-    boolean confirmSubmission,
-    boolean prepareDocuments) {}
+    boolean confirmSubmission) {}

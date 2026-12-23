@@ -2,8 +2,10 @@ import json
 import runpy
 import tempfile
 import unittest
+from io import BytesIO
 from pathlib import Path
 from types import SimpleNamespace
+from urllib.error import HTTPError
 from unittest import mock
 from urllib.parse import parse_qs, urlparse
 
@@ -141,6 +143,25 @@ class TestGoogleJobSearch(unittest.TestCase):
         self.assertNotIn("test-secret-key", displayed_urls[0])
         self.assertIn("test-secret-key", urlopen.call_args.args[0].full_url)
 
+    def test_serpapi_http_errors_include_redacted_provider_message(self):
+        error = HTTPError(
+            "https://serpapi.com/search.json",
+            400,
+            "Bad Request",
+            None,
+            BytesIO(b'{"error":"Invalid API key: test-secret-key"}'),
+        )
+        status = []
+
+        with mock.patch.object(public_search.urllib.request, "urlopen", side_effect=error):
+            jobs = list(public_search.google_jobs_api_search(
+                ["Java Developer"], "Delhi", 5, "test-secret-key", on_status=status.append,
+            ))
+
+        self.assertEqual(jobs, [])
+        self.assertIn("HTTP 400: Invalid API key: [redacted]", status[0])
+        self.assertNotIn("test-secret-key", status[0])
+
     def test_google_search_renders_javascript_results(self):
         with mock.patch.object(public_search, "_get", return_value="<html>Enable JavaScript</html>"), \
              mock.patch.object(public_search, "_GoogleRenderer") as renderer_type:
@@ -218,6 +239,140 @@ class TestGoogleJobSearch(unittest.TestCase):
             cli["main"](["apply", "linkedin", "--dry-run", "-n", "1"])
 
         self.assertEqual(apply.call_args.args[3], ["Data Engineer", "Analytics Engineer"])
+
+    def test_linkedin_apply_defaults_to_dry_run_and_live_requires_flag(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        session = mock.MagicMock()
+        session.__enter__.return_value = (None, None, None)
+
+        with mock.patch.object(cli["prof"], "load", return_value={"headline": "Engineer"}), \
+             mock.patch.object(cli["ai"], "backend", return_value="api"), \
+             mock.patch.dict(cli["CFG"], {"answers": []}), \
+             mock.patch("jobbot.browser.session", return_value=session), \
+             mock.patch("jobbot.platforms.linkedin.apply", return_value=0) as apply, \
+             mock.patch.object(cli["tracker"], "write_run_summary"):
+            cli["main"](["apply", "linkedin", "-n", "1"])
+            self.assertTrue(apply.call_args.kwargs["dry_run"])
+
+            cli["main"](["apply", "linkedin", "--live", "-n", "1"])
+            self.assertFalse(apply.call_args.kwargs["dry_run"])
+
+    def test_build_accepts_a_job_url(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        received = []
+
+        with mock.patch.dict(cli["main"].__globals__, {"cmd_build": received.append}):
+            cli["main"](["build", "--url", "https://wellfound.com/jobs/5387848-software-engineer"])
+
+        self.assertEqual(received[0].url, "https://wellfound.com/jobs/5387848-software-engineer")
+
+    def test_build_url_tailors_resume_from_the_extracted_job_description(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        profile = {"headline": "Software Engineer"}
+        details = {
+            "title": "Software Engineer",
+            "company": "Acme",
+            "url": "https://jobs.example.com/role",
+            "jd": "Build software services and APIs. " * 4,
+        }
+        report = {"score": 90}
+
+        with tempfile.TemporaryDirectory() as temp:
+            resume_pdf = Path(temp) / "resume.pdf"
+            with mock.patch.dict(cli["main"].__globals__, {"report_table": mock.Mock()}), \
+                 mock.patch.object(cli["prof"], "load", return_value=profile), \
+                 mock.patch.object(cli["jobpage"], "extract", return_value=details), \
+                 mock.patch.object(cli["tailor"], "tailor", return_value=({"headline": "Software Engineer"}, report)) as tailor_resume, \
+                 mock.patch.object(cli["render"], "save", return_value=resume_pdf), \
+                 mock.patch.object(cli["render"], "slug", return_value="Acme_Software_Engineer"), \
+                 mock.patch.object(cli["tracker"], "record") as record_job, \
+                 mock.patch.object(cli["console"], "status") as status:
+                status.return_value.__enter__.return_value = None
+                cli["cmd_build"](SimpleNamespace(url=details["url"], role=""))
+
+            tailor_resume.assert_called_once_with(profile, details["jd"], details["title"], details["company"])
+            self.assertTrue(resume_pdf.with_suffix(".json").is_file())
+            record_job.assert_called_once_with(
+                "manual", details["url"], details["title"], details["company"],
+                details["url"], "apply_manually", report["score"], resume_pdf,
+                "Resume tailored from job URL; apply manually.",
+            )
+
+    def test_tailor_url_records_resume_for_manual_follow_up(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        url = "https://jobs.example.com/role"
+        session = mock.MagicMock()
+        page = mock.MagicMock()
+        page.title.return_value = "Software Engineer at Acme"
+        page.url = url
+        page.inner_text.return_value = "A job description"
+        session.__enter__.return_value = (None, None, page)
+        resume_path = Path("resume.pdf")
+        report = {"score": 88}
+
+        with mock.patch.object(cli["prof"], "load", return_value={"headline": "Engineer"}), \
+             mock.patch("jobbot.browser.session", return_value=session), \
+             mock.patch.dict(cli["main"].__globals__, {
+                 "tailored_resume": mock.Mock(return_value=(resume_path, report)),
+             }), \
+             mock.patch.object(cli["tracker"], "record") as record_job:
+            cli["cmd_tailor"](
+                SimpleNamespace(url=url, title="", company="Acme", jd=None)
+            )
+
+        record_job.assert_called_once_with(
+            "manual", url, "Software Engineer at Acme", "Acme", url,
+            "apply_manually", report["score"], resume_path,
+            "Resume tailored from job URL; apply manually.",
+        )
+
+    def test_google_dry_run_records_discovered_job(self):
+        job = {
+            "id": "google-1",
+            "title": "Software Engineer",
+            "company": "Acme",
+            "location": "Remote",
+            "url": "https://jobs.example.com/role",
+        }
+
+        with mock.patch.dict(google_jobs.CFG["search"], {"google_jobs_provider": "direct"}), \
+             mock.patch.object(google_jobs, "search_locations", return_value=["Remote"]), \
+             mock.patch.object(google_jobs.public_search, "google_search", return_value=[job]), \
+             mock.patch.object(google_jobs.tracker, "record") as record_job:
+            count = google_jobs.apply({"skills": []}, ["Software Engineer"], "Remote", 1, dry_run=True)
+
+        self.assertEqual(count, 1)
+        record_job.assert_called_once_with(
+            "google", "google-1", "Software Engineer", "Acme", job["url"],
+            "dry_run", note="Discovered via Google Jobs; no resume generated.",
+        )
+
+    def test_google_live_mode_is_rejected(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+
+        with self.assertRaises(SystemExit) as error:
+            cli["main"](["apply", "google", "--live"])
+
+        self.assertIn("does not submit applications", str(error.exception))
+
+    def test_google_apply_rejects_job_urls_as_search_keywords(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        url = "https://wellfound.com/jobs/5387848-software-engineer"
+
+        with mock.patch.object(cli["prof"], "load", return_value={}):
+            for arguments in (
+                ["apply", "google", url],
+                ["apply", "google", "--keywords", url],
+            ):
+                with self.subTest(arguments=arguments), self.assertRaises(SystemExit) as error:
+                    cli["main"](arguments)
+                self.assertIn("job URL is not a Google Jobs search keyword", str(error.exception))
 
     def test_google_apply_prepares_and_tracks_manual_application(self):
         profile = {"skills": ["Python"]}

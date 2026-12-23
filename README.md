@@ -98,12 +98,17 @@ Build a general resume or try Google Jobs discovery:
 
 ```powershell
 .\jb build --role "Backend Engineer"
+.\jb build --url "https://wellfound.com/jobs/5387848-software-engineer"
 .\jb apply google --dry-run -n 3
 .\jb apply google -n 5
+.\jb apply linkedin --live -n 5
 ```
 
 Google `--dry-run` still queries SerpApi, but skips resume and cover-letter generation. A normal
 Google run prepares documents under `output/`; review them and apply on each employer's site.
+Google Jobs never submits applications. LinkedIn and Hirist default to dry-run from the CLI;
+pass `--live` to enable submissions. A build run with `--url` reads the job description and tailors
+a resume for that role.
 
 ## 🧱 Architecture
 

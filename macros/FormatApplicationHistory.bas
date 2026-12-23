@@ -69,7 +69,6 @@ Private Sub ApplyApplicationHistoryFormatting()
 
     With tableRange.Borders
         .LineStyle = xlContinuous
-        .Weight = xlSmall
         .Color = RGB(191, 191, 191)
     End With
 

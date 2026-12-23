@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from rich.prompt import Prompt
 from rich.table import Table
 
-from jobbot import ai, ats, coverletter, render, tailor, tracker
+from jobbot import ai, ats, coverletter, jobpage, render, tailor, tracker
 from jobbot import profile as prof
 from jobbot.config import CFG, LEGACY_PROFILE_PATH, OUT, PROFILE_PATH, save_settings
 from jobbot.pipeline import console, report_table, tailored_resume
@@ -138,12 +138,43 @@ def cmd_complete(a):
 
 def cmd_build(a):
     p = prof.load()
-    from jobbot.tailor import build_base
-    with console.status("Writing your master resume..."):
-        resume, rep = build_base(p, a.role)
-        pdf = render.save(resume, render.slug("master", a.role or CFG["resume"].get("target_role", "")))
-        pdf.with_suffix(".json").write_text(json.dumps({"resume": resume, "report": rep}, indent=2, ensure_ascii=False))
+    if a.url:
+        url = a.url.strip()
+        if not _is_http_url(url):
+            raise SystemExit("Job URL must be a valid http or https URL")
+        try:
+            details = jobpage.extract(url)
+        except Exception as exc:
+            raise SystemExit(f"Could not read the job page: {exc}") from exc
+        role = a.role or details.get("title", "")
+        with console.status("Writing a resume for the job..."):
+            resume, rep = tailor.tailor(p, details["jd"], role, details.get("company", ""))
+            pdf = render.save(resume, render.slug(details.get("company", "") or "job", role))
+            pdf.with_suffix(".json").write_text(json.dumps({
+                "job": details,
+                "resume": resume,
+                "report": rep,
+            }, indent=2, ensure_ascii=False), encoding="utf-8")
+        job_url = details.get("url") or url
+        tracker.record(
+            "manual", details.get("company_job_id") or job_url, role,
+            details.get("company", ""), job_url, "apply_manually", rep["score"], pdf,
+            "Resume tailored from job URL; apply manually.",
+        )
+    else:
+        with console.status("Writing your master resume..."):
+            resume, rep = tailor.build_base(p, a.role)
+            pdf = render.save(resume, render.slug("master", a.role or CFG["resume"].get("target_role", "")))
+            pdf.with_suffix(".json").write_text(
+                json.dumps({"resume": resume, "report": rep}, indent=2, ensure_ascii=False),
+                encoding="utf-8",
+            )
     report_table(rep, pdf)
+
+
+def _is_http_url(value):
+    parsed_url = urlsplit(str(value).strip())
+    return parsed_url.scheme.lower() in {"http", "https"} and bool(parsed_url.netloc)
 
 
 def _read_jd(a):
@@ -161,7 +192,13 @@ def cmd_tailor(a):
             page.goto(a.url, wait_until="domcontentloaded")
             page.wait_for_timeout(3000)
             jd = page.inner_text("body")
-            tailored_resume(p, jd, a.title or page.title(), a.company, pw=pw)
+            title = a.title or page.title()
+            url = page.url or a.url
+            pdf, report = tailored_resume(p, jd, title, a.company, pw=pw)
+        tracker.record(
+            "manual", url, title, a.company, url, "apply_manually", report["score"], pdf,
+            "Resume tailored from job URL; apply manually.",
+        )
     else:
         tailored_resume(p, _read_jd(a), a.title, a.company)
 
@@ -232,6 +269,15 @@ def cmd_use_chrome(a):
 
 
 def cmd_apply(a):
+    if a.live and a.platform == "google":
+        raise SystemExit(
+            "Google Jobs does not submit applications. Omit --live to prepare documents for manual applications."
+        )
+    if a.live and a.platform == "url":
+        raise SystemExit(
+            "The URL workflow is review-and-submit manually; it does not support --live."
+        )
+    dry_run = a.dry_run or (a.platform in {"linkedin", "hirist"} and not a.live)
     p = prof.load()
     s = CFG["search"]
     keywords = a.keywords or s.get("keywords") or []
@@ -270,6 +316,11 @@ def cmd_apply(a):
         from jobbot.platforms import google_jobs
         query_terms = list(a.keywords or []) + google_positional_keywords
         if query_terms:
+            if any(_is_http_url(term) for term in query_terms):
+                raise SystemExit(
+                    "A job URL is not a Google Jobs search keyword. "
+                    'Use `jb build --url "https://..."` to build a resume for a posting.'
+                )
             keywords = [
                 part.strip()
                 for term in query_terms
@@ -283,18 +334,18 @@ def cmd_apply(a):
         if not keywords:
             raise SystemExit("No search roles found. Add a profile headline, experience title, or search.keywords in settings/job-search.yaml")
         console.print(f"AI: [bold]{ai.backend()}[/] | Google Jobs | limit {limit} | "
-                      f"{'[cyan]DRY RUN (discovery only)[/]' if a.dry_run else '[bold]MANUAL APPLICATION PREP[/]'}")
+                      f"{'[cyan]DRY RUN (discovery only)[/]' if dry_run else '[bold]MANUAL APPLICATION PREP[/]'}")
         console.print(f"Search: {', '.join(keywords)} | location: {location or 'anywhere'}"
                       + (f" | posted: {posted}" if posted else ""))
-        count = google_jobs.apply(p, keywords, location, limit, dry_run=a.dry_run, posted=posted)
-        result = "listed" if a.dry_run else "prepared for manual application"
+        count = google_jobs.apply(p, keywords, location, limit, dry_run=dry_run, posted=posted)
+        result = "listed" if dry_run else "prepared for manual application"
         console.print(f"\n[bold green]Done: {count} Google job(s) {result}.[/]")
         return
 
     blank = [r["match"][0] for r in CFG.get("answers") or [] if str(r.get("answer", "")).strip() == ""]
-    if blank and not a.dry_run:
+    if blank and not dry_run:
         raise SystemExit(f"Fill these in settings/answers.yaml before a live run: {', '.join(blank)}")
-    console.print(f"AI: [bold]{ai.backend()}[/] | limit {limit} | {'[cyan]DRY RUN[/]' if a.dry_run else '[bold red]LIVE[/]'}")
+    console.print(f"AI: [bold]{ai.backend()}[/] | limit {limit} | {'[cyan]DRY RUN[/]' if dry_run else '[bold red]LIVE[/]'}")
     from jobbot.browser import session
     with session() as (pw, ctx, page):
         if a.platform == "url":
@@ -308,9 +359,9 @@ def cmd_apply(a):
             from jobbot.platforms import linkedin as plat
         else:
             from jobbot.platforms import hirist as plat
-        n = plat.apply(pw, page, p, keywords, location, limit, dry_run=a.dry_run)
-    tracker.write_run_summary(a.platform, submitted=n, dry_run=a.dry_run, limit=limit)
-    console.print(f"\n[bold green]Done: {n} application(s) {'simulated' if a.dry_run else 'submitted'}.[/]")
+        n = plat.apply(pw, page, p, keywords, location, limit, dry_run=dry_run)
+    tracker.write_run_summary(a.platform, submitted=n, dry_run=dry_run, limit=limit)
+    console.print(f"\n[bold green]Done: {n} application(s) {'simulated' if dry_run else 'submitted'}.[/]")
 
 
 def cmd_manual(a):
@@ -479,8 +530,8 @@ def menu():
         "score": lambda: ["score", Prompt.ask("Resume path (.pdf/.txt)").strip().strip("'\"")],
         "login": lambda: (["use-chrome"] if Prompt.ask("Copy logins from your Chrome?", choices=["y", "n"], default="y") == "y"
                           else ["login", Prompt.ask("Site", choices=["linkedin", "hirist", "naukri"], default="linkedin")]),
-        "linkedin": lambda: ["apply", "linkedin"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else []),
-        "hirist": lambda: ["apply", "hirist"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else []),
+        "linkedin": lambda: ["apply", "linkedin"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else ["--live"]),
+        "hirist": lambda: ["apply", "hirist"] + (["--dry-run"] if Prompt.ask("Dry run first?", choices=["y", "n"], default="y") == "y" else ["--live"]),
         "url": lambda: ["apply", "url", Prompt.ask("Job/application URL")],
         "manual": lambda: ["manual", "linkedin"],
         "history": lambda: ["stats"],
@@ -501,8 +552,9 @@ def main(argv=None):
     s = sub.add_parser("complete", help="fill in details missing from the LinkedIn PDF (CTC, projects...)")
     s.set_defaults(fn=cmd_complete)
 
-    s = sub.add_parser("build", help="build a polished master resume (no JD)")
+    s = sub.add_parser("build", help="build a master resume or tailor one from a job URL")
     s.add_argument("--role", default="")
+    s.add_argument("--url", help="job posting URL; tailor a resume to its description")
     s.set_defaults(fn=cmd_build)
 
     s = sub.add_parser("tailor", help="tailor resume to one job (JD file, stdin, or URL)")
@@ -532,7 +584,13 @@ def main(argv=None):
     s.add_argument("-l", "--location")
     s.add_argument("-n", "--limit", type=int)
     s.add_argument("-t", "--posted", help="only jobs posted within: 30m, 1h, 6h, 24h, 3d, 1w (default: config)")
-    s.add_argument("--dry-run", action="store_true", help="do everything except clicking Submit")
+    run_mode = s.add_mutually_exclusive_group()
+    run_mode.add_argument(
+        "--dry-run",
+        action="store_true",
+        help="skip live submissions; for Google, list jobs without generating documents",
+    )
+    run_mode.add_argument("--live", action="store_true", help="allow live LinkedIn/Hirist applications")
     s.set_defaults(fn=cmd_apply)
 
     s = sub.add_parser("manual", help="prepare tailored resumes for LinkedIn company-site applications")

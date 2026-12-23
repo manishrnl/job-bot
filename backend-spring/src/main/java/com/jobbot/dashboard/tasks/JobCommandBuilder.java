@@ -1,13 +1,14 @@
 package com.jobbot.dashboard.tasks;
 
 import com.jobbot.dashboard.dto.JobTaskRequest;
+import com.jobbot.dashboard.python.PythonExecutable;
+import java.net.URI;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import org.springframework.beans.factory.annotation.Value;
-import com.jobbot.dashboard.python.PythonExecutable;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ResponseStatusException;
@@ -39,6 +40,11 @@ public class JobCommandBuilder {
         String role = request.keywords() == null ? "" : request.keywords().trim();
         command.add("build");
         if (!role.isBlank()) command.addAll(List.of("--role", role));
+        String url = request.url() == null ? "" : request.url().trim();
+        if (!url.isBlank()) {
+          validateJobUrl(url);
+          command.addAll(List.of("--url", url));
+        }
       }
       case LINKEDIN_SEARCH -> addSearch(command, request, "linkedin", true);
       case LINKEDIN_APPLY -> {
@@ -47,22 +53,45 @@ public class JobCommandBuilder {
               HttpStatus.BAD_REQUEST, "Confirm live LinkedIn submissions before starting.");
         }
         addSearch(command, request, "linkedin", request.dryRun());
+        if (!request.dryRun()) command.add("--live");
       }
       case GOOGLE_JOBS -> {
-        if (request.prepareDocuments() && !request.dryRun()
+        if (splitKeywords(request.keywords()).stream().anyMatch(this::isHttpUrl)) {
+          throw new ResponseStatusException(
+              HttpStatus.BAD_REQUEST,
+              "A job URL is not a Google Jobs search keyword. Select the job-URL resume workflow instead.");
+        }
+        if (!request.dryRun()
             && request.posted() != null && !request.posted().isBlank()
             && !GOOGLE_POSTED_FILTERS.contains(request.posted())) {
           throw new ResponseStatusException(
               HttpStatus.BAD_REQUEST, "Google Jobs supports 1h, 24h, or 1w posted-time filters.");
         }
-        addSearch(command, request, "google", !request.prepareDocuments());
+        addSearch(command, request, "google", request.dryRun());
       }
     }
     return List.copyOf(command);
   }
 
+  private void validateJobUrl(String value) {
+    if (!isHttpUrl(value)) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Job URL must be a valid http or https URL.");
+    }
+  }
+
+  private boolean isHttpUrl(String value) {
+    try {
+      URI uri = URI.create(value);
+      return ("http".equalsIgnoreCase(uri.getScheme()) || "https".equalsIgnoreCase(uri.getScheme()))
+          && uri.getHost() != null && !uri.getHost().isBlank();
+    } catch (IllegalArgumentException ex) {
+      return false;
+    }
+  }
+
   public String display(List<String> command) {
-    List<String> visible = command.subList(Math.min(1, command.size()), command.size());
+    List<String> visible = command.subList(Math.min(2, command.size()), command.size());
     return "jb " + String.join(" ", visible.stream().map(this::quote).toList());
   }
 
@@ -97,6 +126,8 @@ public class JobCommandBuilder {
 
   private String quote(String value) {
     return value.chars().anyMatch(Character::isWhitespace)
+        || value.regionMatches(true, 0, "http://", 0, 7)
+        || value.regionMatches(true, 0, "https://", 0, 8)
         ? "\"" + value.replace("\"", "\\\"") + "\""
         : value;
   }

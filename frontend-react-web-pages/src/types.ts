@@ -83,12 +83,12 @@ export type JobAction =
 export interface JobTaskRequest {
   action: JobAction;
   keywords: string;
+  url: string;
   location: string;
   limit: number | null;
   posted: string;
   dryRun: boolean;
   confirmSubmission: boolean;
-  prepareDocuments: boolean;
 }
 
 export interface JobTask {

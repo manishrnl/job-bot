@@ -13,6 +13,7 @@ import html
 import json
 import re
 import time
+from urllib.error import HTTPError
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -180,6 +181,31 @@ def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id
         try:
             with urllib.request.urlopen(request, timeout=30) as response:
                 data = json.loads(response.read().decode("utf-8", "replace"))
+        except HTTPError as exc:
+            try:
+                body = exc.read().decode("utf-8", "replace")
+            except OSError:
+                body = ""
+            finally:
+                exc.close()
+            try:
+                payload = json.loads(body)
+            except json.JSONDecodeError:
+                payload = None
+            detail = (
+                payload.get("error") or payload.get("message")
+                if isinstance(payload, dict)
+                else body
+            ) or str(exc.reason)
+            detail = re.sub(r"\s+", " ", str(detail)).strip()
+            for secret in {
+                api_key,
+                urllib.parse.quote(api_key, safe=""),
+                urllib.parse.quote_plus(api_key),
+            }:
+                detail = detail.replace(secret, "[redacted]")
+            report(f"Google Jobs provider request failed: HTTP {exc.code}: {detail[:180]}")
+            return
         except (OSError, json.JSONDecodeError) as exc:
             detail = str(exc).replace(api_key, "[redacted]").splitlines()[0][:180]
             report(f"Google Jobs provider request failed: {detail}")

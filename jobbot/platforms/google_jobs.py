@@ -84,12 +84,13 @@ def apply(profile, keywords, location, limit, dry_run=False, posted=None):
         title, company, url = job["title"], job["company"], job["url"]
         console.print(f"\n[bold]{title}[/]" + (f" @ {company}" if company else "")
                       + f"  [dim]{job.get('location') or job.get('_search_location') or location} | {url}[/]")
+        record = (P, job["id"], title, company, url)
         if dry_run:
             console.print("  [cyan]dry run: discovery only; no resume generated[/]")
+            tracker.record(*record, "dry_run", note="Discovered via Google Jobs; no resume generated.")
             prepared += 1
             continue
 
-        record = (P, job["id"], title, company, url)
         company_job_id = job.get("company_job_id") or ""
         jd = (job.get("jd") or "").strip()
         try:

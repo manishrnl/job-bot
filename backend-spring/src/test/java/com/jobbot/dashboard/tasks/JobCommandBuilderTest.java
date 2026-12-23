@@ -16,8 +16,8 @@ class JobCommandBuilderTest {
   @Test
   void linkedinSearchBuildsOnlyTheDryRunArgumentList() {
     List<String> command = builder.build(new JobTaskRequest(
-        JobAction.LINKEDIN_SEARCH, "Backend Engineer & whoami,Data Analyst", "Remote",
-        1, "24h", false, false, false));
+        JobAction.LINKEDIN_SEARCH, "Backend Engineer & whoami,Data Analyst", "", "Remote",
+        1, "24h", false, false));
 
     assertEquals("apply", command.get(2));
     assertEquals("linkedin", command.get(3));
@@ -31,7 +31,7 @@ class JobCommandBuilderTest {
   @Test
   void linkedinSearchWithoutOverridesUsesSavedSettings() {
     List<String> command = builder.build(new JobTaskRequest(
-        JobAction.LINKEDIN_SEARCH, "", "", null, "", true, false, false));
+        JobAction.LINKEDIN_SEARCH, "", "", "", null, "", true, false));
 
     assertTrue(command.containsAll(List.of("apply", "linkedin", "--dry-run")));
     assertFalse(command.contains("--keywords"));
@@ -43,7 +43,7 @@ class JobCommandBuilderTest {
   @Test
   void linkedinSearchAcceptsJobLimitsAbovePreviousMaximum() {
     List<String> command = builder.build(new JobTaskRequest(
-        JobAction.LINKEDIN_SEARCH, "", "", 1000, "", true, false, false));
+        JobAction.LINKEDIN_SEARCH, "", "", "", 1000, "", true, false));
 
     assertTrue(command.containsAll(List.of("--limit", "1000")));
   }
@@ -51,26 +51,69 @@ class JobCommandBuilderTest {
   @Test
   void buildResumeWithoutRoleUsesSavedSettings() {
     List<String> command = builder.build(new JobTaskRequest(
-        JobAction.BUILD_RESUME, "", "", null, "", true, false, false));
+        JobAction.BUILD_RESUME, "", "", "", null, "", true, false));
 
     assertTrue(command.contains("build"));
     assertFalse(command.contains("--role"));
   }
 
   @Test
+  void buildResumePassesJobUrlAndRoleAsSeparateArguments() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "Software Engineer", "https://wellfound.com/jobs/123",
+        "", null, "", true, false));
+
+    assertTrue(command.containsAll(List.of("--role", "Software Engineer", "--url",
+        "https://wellfound.com/jobs/123")));
+  }
+
+  @Test
+  void commandPreviewOmitsPythonScriptAndQuotesJobUrl() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "", "https://wellfound.com/jobs/123", "", null, "", true, false));
+
+    assertEquals("jb build --url \"https://wellfound.com/jobs/123\"", builder.display(command));
+  }
+
+  @Test
+  void buildResumeRejectsNonHttpJobUrls() {
+    assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "", "file:///etc/passwd", "", null, "", true, false)));
+  }
+
+  @Test
   void liveLinkedinApplyRequiresExplicitConfirmation() {
     assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
-        JobAction.LINKEDIN_APPLY, "Backend Engineer", "Remote",
-        1, null, false, false, false)));
+        JobAction.LINKEDIN_APPLY, "Backend Engineer", "", "Remote",
+        1, null, false, false)));
+  }
+
+  @Test
+  void confirmedLinkedinApplyUsesExplicitLiveMode() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.LINKEDIN_APPLY, "Backend Engineer", "", "Remote",
+        1, null, false, true));
+
+    assertTrue(command.contains("--live"));
+    assertFalse(command.contains("--dry-run"));
   }
 
   @Test
   void googleDocumentPreparationCanNeverSubmitApplications() {
     List<String> command = builder.build(new JobTaskRequest(
-        JobAction.GOOGLE_JOBS, "Backend Engineer", "Remote",
-        1, "1w", false, false, true));
+        JobAction.GOOGLE_JOBS, "Backend Engineer", "", "Remote",
+        1, "1w", false, false));
 
     assertTrue(command.contains("google"));
     assertFalse(command.contains("--dry-run"));
+  }
+
+  @Test
+  void googleSearchRejectsAJobUrlAsKeywords() {
+    ResponseStatusException error = assertThrows(ResponseStatusException.class, () -> builder.build(
+        new JobTaskRequest(JobAction.GOOGLE_JOBS, "https://wellfound.com/jobs/123", "",
+            "Remote", 1, "", true, false)));
+
+    assertTrue(error.getReason().contains("job URL is not a Google Jobs search keyword"));
   }
 }

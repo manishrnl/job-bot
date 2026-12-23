@@ -2076,6 +2076,7 @@ body {
 .jobbot-form-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
 .jobbot-form select { appearance: auto; }
 .jobbot-safety-box { padding: 11px; border: 1px solid rgba(59, 130, 246, 0.18); border-radius: 9px; background: rgba(59, 130, 246, 0.055); }
+.jobbot-google-note { display: block; margin-top: 10px; color: var(--text-muted); font-size: 0.65rem; line-height: 1.45; }
 .jobbot-checkbox { display: flex !important; flex-direction: row !important; align-items: flex-start; gap: 9px !important; cursor: pointer; }
 .jobbot-checkbox input { width: 15px; min-height: 15px; height: 15px; flex: 0 0 auto; margin: 2px 0 0; accent-color: #2563eb; }
 .jobbot-checkbox span { display: flex; flex-direction: column; gap: 4px; }

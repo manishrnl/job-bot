@@ -25,8 +25,8 @@ const ACTIONS = [
   },
   {
     id: "BUILD_RESUME",
-    label: "Build master resume directly from job URL",
-    description: "Use the existing profile and resume workflow for a target role.",
+    label: "Build a targeted resume from a job URL",
+    description: "Read a job posting and tailor your resume to that role.",
   },
   {
     id: "LINKEDIN_LOGIN",
@@ -38,12 +38,12 @@ const ACTIONS = [
 const EMPTY_REQUEST = {
   action: "LINKEDIN_SEARCH",
   keywords: "",
+  url: "",
   location: "",
   limit: null,
   posted: "",
   dryRun: true,
   confirmSubmission: false,
-  prepareDocuments: false,
 };
 
 function isActive(task) {
@@ -66,6 +66,10 @@ function logLevel(line) {
   if (match) return match[1].toLowerCase().replace("warning", "warn");
   if (/^\s*(AI:|Search:|Done:)/i.test(line)) return "info";
   return "plain";
+}
+
+function isJobUrl(value) {
+  return /^https?:\/\//i.test(value.trim());
 }
 
 function TaskLogLine({ line }) {
@@ -109,6 +113,7 @@ export function JobBotPage() {
   const postedOptions = form.action === "GOOGLE_JOBS"
     ? [["1h", "1 hour"], ["24h", "24 hours"], ["1w", "1 week"]]
     : [["30m", "30 minutes"], ["1h", "1 hour"], ["6h", "6 hours"], ["24h", "24 hours"], ["3d", "3 days"], ["1w", "1 week"]];
+  const googleKeywordIsUrl = form.action === "GOOGLE_JOBS" && isJobUrl(form.keywords);
   const latestLog = displayedTask?.logs[displayedTask.logs.length - 1];
 
   useEffect(() => {
@@ -219,7 +224,7 @@ export function JobBotPage() {
                     ...current,
                     action,
                     dryRun: true,
-                    prepareDocuments: false,
+                    url: "",
                     confirmSubmission: false,
                   }));
                 }}
@@ -232,16 +237,30 @@ export function JobBotPage() {
             </label>
 
             {form.action === "BUILD_RESUME" ? (
-              <label>
-                <span>Target role <span className="optional-label">Optional</span></span>
-                <input
-                  maxLength={300}
-                  onChange={(event) => updateForm("keywords", event.target.value)}
-                  placeholder="Use resume settings or your profile headline"
-                  value={form.keywords}
-                />
-                <small>Leave blank to use your saved resume role or profile headline.</small>
-              </label>
+              <>
+                <label>
+                  <span>Job posting URL <span className="optional-label">Optional</span></span>
+                  <input
+                    autoComplete="url"
+                    maxLength={2048}
+                    onChange={(event) => updateForm("url", event.target.value)}
+                    placeholder="https://company.com/careers/software-engineer"
+                    type="url"
+                    value={form.url}
+                  />
+                  <small>When provided, JobBot reads the posting and builds a targeted resume.</small>
+                </label>
+                <label>
+                  <span>Target role <span className="optional-label">Optional</span></span>
+                  <input
+                    maxLength={300}
+                    onChange={(event) => updateForm("keywords", event.target.value)}
+                    placeholder="Use the job title or saved resume role"
+                    value={form.keywords}
+                  />
+                  <small>Leave blank to use the job title from the URL or your saved resume role.</small>
+                </label>
+              </>
             ) : null}
 
             {["LINKEDIN_SEARCH", "LINKEDIN_APPLY", "GOOGLE_JOBS"].includes(form.action) ? (
@@ -255,6 +274,11 @@ export function JobBotPage() {
                     value={form.keywords}
                   />
                   <small>Enter comma-separated roles to override saved search keywords.</small>
+                  {googleKeywordIsUrl ? (
+                    <small className="jobbot-google-note" role="alert">
+                      This looks like a job URL. Select “Build a targeted resume from a job URL” instead.
+                    </small>
+                  ) : null}
                 </label>
 
                 <div className="jobbot-form-row">
@@ -331,21 +355,36 @@ export function JobBotPage() {
             ) : null}
 
             {form.action === "GOOGLE_JOBS" ? (
-              <label className="jobbot-checkbox jobbot-safety-box">
-                <input
-                  checked={form.prepareDocuments}
-                  onChange={(event) => updateForm("prepareDocuments", event.target.checked)}
-                  type="checkbox"
-                />
-                <span>
-                  <strong>Prepare documents for manual application</strong>
-                  <small>Creates local application materials; it does not submit applications.</small>
-                </span>
-              </label>
+              <div className="jobbot-safety-box">
+                <label className="jobbot-checkbox">
+                  <input
+                    checked={form.dryRun}
+                    onChange={(event) => setForm((current) => ({
+                      ...current,
+                      dryRun: event.target.checked,
+                    }))}
+                    type="checkbox"
+                  />
+                  <span>
+                    <strong>Dry run (discovery only)</strong>
+                    <small>Leave checked to list matches without creating resumes or cover letters.</small>
+                  </span>
+                </label>
+                {!form.dryRun ? (
+                  <small className="jobbot-google-note">
+                    Creates local application materials for qualified jobs. Google Jobs does not submit
+                    applications; apply manually using the generated documents.
+                  </small>
+                ) : null}
+              </div>
             ) : null}
 
             {error ? <div className="inline-warning" role="alert">{error}</div> : null}
-            <button className="button button-primary jobbot-run-button" disabled={submitting || !!activeTask} type="submit">
+            <button
+              className="button button-primary jobbot-run-button"
+              disabled={submitting || !!activeTask || googleKeywordIsUrl}
+              type="submit"
+            >
               {submitting ? "Starting…" : activeTask ? "A task is already running" : "Start workflow"}
               <span aria-hidden="true">→</span>
             </button>
