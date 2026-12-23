@@ -1,4 +1,4 @@
-# User-specific settings. This file is Git-ignored.
+# User-specific settings. Keep personal information and credentials private.
 resume:
   target_role: Java Full Stack Developer (Fresher)
   accent_color: '#1F4E79'

@@ -1,4 +1,4 @@
-# User-specific settings. This file is Git-ignored.
+# User-specific settings. Keep personal information and credentials private.
 apply:
   max_per_run: 5
   parallel_resumes: 2

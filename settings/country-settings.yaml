@@ -1,4 +1,4 @@
-# User-specific settings. This file is Git-ignored.
+# User-specific settings. Keep personal information and credentials private.
 country:
   home_country: India
   search_outside_home_country: true

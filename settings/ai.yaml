@@ -1,4 +1,4 @@
-# API credentials are stored in the root .env file.
+# User-specific settings. Keep personal information and credentials private.
 ai:
   backend: api
   api_base: https://api.aicredits.in/v1

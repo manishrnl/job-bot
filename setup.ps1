@@ -18,7 +18,31 @@ function Update-ProcessPath {
 function Get-CommandOutput([string]$Name, [string[]]$Arguments) {
     $command = Get-Command $Name -ErrorAction SilentlyContinue
     if (-not $command) { return "" }
-    return (& $command.Source @Arguments 2>&1 | Out-String).Trim()
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        return (& $command.Source @Arguments 2>&1 | Out-String).Trim()
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+}
+
+function Invoke-NativeCommand(
+    [string]$FilePath,
+    [string[]]$Arguments,
+    [string]$FailureMessage
+) {
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        & $FilePath @Arguments
+        $exitCode = $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
+        throw "$FailureMessage (exit code $exitCode)."
+    }
 }
 
 function Get-PythonRuntime {
@@ -29,7 +53,13 @@ function Get-PythonRuntime {
     foreach ($candidate in $candidates) {
         $command = Get-Command $candidate.Name -ErrorAction SilentlyContinue
         if (-not $command) { continue }
-        $output = (& $command.Source @($candidate.PrefixArguments) --version 2>&1 | Out-String).Trim()
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            $ErrorActionPreference = "Continue"
+            $output = (& $command.Source @($candidate.PrefixArguments) --version 2>&1 | Out-String).Trim()
+        } finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
         if ($LASTEXITCODE -ne 0) { continue }
 
         $match = [regex]::Match($output, 'Python\s+(\d+)\.(\d+)')
@@ -103,11 +133,13 @@ function Add-MachinePathEntry([string]$Entry) {
 
 function Install-WingetPackage([string]$Id) {
     Write-Host "Installing $Id for all users..."
-    & winget.exe install --id $Id --exact --source winget --scope machine `
-        --accept-package-agreements --accept-source-agreements --silent --disable-interactivity
-    if ($LASTEXITCODE -ne 0) {
-        throw "winget failed to install $Id (exit code $LASTEXITCODE)."
-    }
+    $arguments = @(
+        "install", "--id", $Id, "--exact", "--source", "winget", "--scope", "machine",
+        "--accept-package-agreements", "--accept-source-agreements", "--silent",
+        "--disable-interactivity"
+    )
+    Invoke-NativeCommand -FilePath "winget.exe" -Arguments $arguments `
+        -FailureMessage "winget failed to install $Id"
 }
 
 function Install-Maven {
@@ -182,12 +214,40 @@ function Install-MachineTools {
     if (-not $installed.IntelliJ) { throw "IntelliJ IDEA Community could not be verified after installation." }
 }
 
-function Start-Console([string]$Title, [string]$Command, [string]$Directory) {
+function New-ConsoleScript([string]$Title, [string]$Command, [string]$Directory) {
     $escapedDirectory = $Directory.Replace("'", "''")
     $script = "`$Host.UI.RawUI.WindowTitle = '$Title'; Set-Location -LiteralPath '$escapedDirectory'; $Command"
-    $encoded = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+    return [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($script))
+}
+
+function Start-Console([string]$Title, [string]$Command, [string]$Directory) {
+    $encoded = New-ConsoleScript $Title $Command $Directory
     Start-Process -FilePath "powershell.exe" -WorkingDirectory $Directory `
         -ArgumentList @("-NoExit", "-NoProfile", "-ExecutionPolicy", "Bypass", "-EncodedCommand", $encoded) | Out-Null
+}
+
+function Start-JobBotConsoles(
+    [string]$Root,
+    [string]$Frontend,
+    [string]$SpringCommand,
+    [string]$FrontendCommand
+) {
+    $terminal = Get-Command "wt.exe" -ErrorAction SilentlyContinue
+    if (-not $terminal) {
+        Write-Warning "Windows Terminal was not found; opening the services in separate PowerShell windows."
+        Start-Console "JobBot Spring Boot" $SpringCommand $Root
+        Start-Console "JobBot React" $FrontendCommand $Frontend
+        return
+    }
+
+    $springScript = New-ConsoleScript "JobBot Spring Boot" $SpringCommand $Root
+    $frontendScript = New-ConsoleScript "JobBot React" $FrontendCommand $Frontend
+    $arguments = '-w 0 new-tab --title "JobBot Spring Boot" -d "' + $Root +
+        '" powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' +
+        $springScript + ' ; new-tab --title "JobBot React" -d "' + $Frontend +
+        '" powershell.exe -NoExit -NoProfile -ExecutionPolicy Bypass -EncodedCommand ' +
+        $frontendScript
+    Start-Process -FilePath $terminal.Source -WorkingDirectory $Root -ArgumentList $arguments | Out-Null
 }
 
 function Wait-ForEndpoint([string]$Url, [int]$Seconds) {
@@ -252,8 +312,8 @@ $env:MAVEN_HOME = $mavenHome
 
 if (-not (Test-Path ".venv\Scripts\python.exe")) {
     $venvArguments = @($tools.PythonRuntime.PrefixArguments) + @("-m", "venv", ".venv")
-    & $tools.PythonRuntime.Source @venvArguments
-    if ($LASTEXITCODE -ne 0) { throw "Could not create the Python virtual environment." }
+    Invoke-NativeCommand -FilePath $tools.PythonRuntime.Source -Arguments $venvArguments `
+        -FailureMessage "Could not create the Python virtual environment"
 }
 $pythonExe = Join-Path $PSScriptRoot ".venv\Scripts\python.exe"
 $requirements = Join-Path $PSScriptRoot "requirements.txt"
@@ -261,12 +321,12 @@ $requirementsHash = (Get-FileHash -LiteralPath $requirements -Algorithm SHA256).
 $pythonMarker = Join-Path $PSScriptRoot ".venv\jobbot-requirements.sha256"
 if (-not (Test-Path -LiteralPath $pythonMarker) -or
     (Get-Content -LiteralPath $pythonMarker -Raw).Trim() -ne $requirementsHash) {
-    & $pythonExe -m pip install --upgrade pip
-    if ($LASTEXITCODE -ne 0) { throw "Could not upgrade pip." }
-    & $pythonExe -m pip install -r $requirements
-    if ($LASTEXITCODE -ne 0) { throw "Python dependency installation failed." }
-    & $pythonExe -m playwright install chromium
-    if ($LASTEXITCODE -ne 0) { throw "Playwright Chromium installation failed." }
+    Invoke-NativeCommand -FilePath $pythonExe -Arguments @("-m", "pip", "install", "--upgrade", "pip") `
+        -FailureMessage "Could not upgrade pip"
+    Invoke-NativeCommand -FilePath $pythonExe -Arguments @("-m", "pip", "install", "-r", $requirements) `
+        -FailureMessage "Python dependency installation failed"
+    Invoke-NativeCommand -FilePath $pythonExe -Arguments @("-m", "playwright", "install", "chromium") `
+        -FailureMessage "Playwright Chromium installation failed"
     Set-Content -LiteralPath $pythonMarker -Value $requirementsHash -NoNewline
 }
 
@@ -275,8 +335,9 @@ if (-not (Test-Path -LiteralPath $envPath)) {
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot ".env.example") -Destination $envPath
     Write-Host "Created .env from .env.example. Add any required API credentials there."
 }
-& $pythonExe -c "from jobbot.config import initialize_settings; initialize_settings()"
-if ($LASTEXITCODE -ne 0) { throw "Could not initialize the private YAML settings under settings\." }
+Invoke-NativeCommand -FilePath $pythonExe `
+    -Arguments @("-c", "from jobbot.config import initialize_settings; initialize_settings()") `
+    -FailureMessage "Could not initialize the private YAML settings under settings\."
 
 $frontend = Join-Path $PSScriptRoot "frontend-react-web-pages"
 $frontendLock = Join-Path $frontend "package-lock.json"
@@ -286,8 +347,8 @@ if (-not (Test-Path -LiteralPath (Join-Path $frontend "node_modules\vite\package
     -not (Test-Path -LiteralPath $frontendMarker) -or
     (Get-Content -LiteralPath $frontendMarker -Raw -ErrorAction SilentlyContinue).Trim() -ne $frontendHash) {
     Write-Host "Installing React dashboard dependencies..."
-    npm.cmd --prefix $frontend ci
-    if ($LASTEXITCODE -ne 0) { throw "Frontend dependency installation failed." }
+    Invoke-NativeCommand -FilePath "npm.cmd" -Arguments @("--prefix", $frontend, "ci") `
+        -FailureMessage "Frontend dependency installation failed"
     Set-Content -LiteralPath $frontendMarker -Value $frontendHash -NoNewline
 }
 
@@ -296,12 +357,13 @@ Write-Host "Private YAML settings are ready under settings\. Add API credentials
 
 if ($Launch) {
     $root = $PSScriptRoot
-    $springCommand = "mvn.cmd -f '$($root.Replace("'", "''"))\backend-spring\pom.xml' -Dspring-boot.run.arguments=--jobbot.root=.. spring-boot:run"
+    $escapedRoot = $root.Replace("'", "''")
+    $pomPath = (Join-Path $root "backend-spring\pom.xml").Replace("'", "''")
+    $springCommand = "`$env:JOBBOT_ROOT = '$escapedRoot'; mvn.cmd -f '$pomPath' spring-boot:run"
     $frontendCommand = "npm.cmd run dev"
 
     Write-Host "Starting Spring Boot and React..."
-    Start-Console "JobBot Spring Boot" $springCommand $root
-    Start-Console "JobBot React" $frontendCommand $frontend
+    Start-JobBotConsoles $root $frontend $springCommand $frontendCommand
 
     Write-Host "Waiting for Spring Boot and React..."
     Wait-ForEndpoint "http://127.0.0.1:8080/api/health" 300
