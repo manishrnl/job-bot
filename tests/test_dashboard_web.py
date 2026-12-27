@@ -73,7 +73,7 @@ class TestDashboardHTTP(unittest.TestCase):
         self.assertEqual(workbook["Applications"]["B2"].value, "Applied")
         workbook.close()
 
-    def test_api_applications_skips_rows_with_na_resume(self):
+    def test_api_applications_keeps_rows_with_na_resume(self):
         workbook = load_workbook(self.workbook_path)
         worksheet = workbook["Applications"]
         worksheet["E1"] = "Resume PDF"
@@ -91,9 +91,13 @@ class TestDashboardHTTP(unittest.TestCase):
         with urlopen(f"{self.base_url}/api/applications") as response:
             applications = json.load(response)
 
-        self.assertEqual(applications["total"], 1)
-        self.assertEqual(len(applications["rows"]), 1)
-        self.assertEqual(applications["rows"][0]["values"]["Resume PDF"], "resumes/101.pdf")
+        self.assertEqual(applications["total"], 2)
+        self.assertEqual(len(applications["rows"]), 2)
+        na_rows = [
+            row for row in applications["rows"]
+            if row["values"]["Resume PDF"] == "N/A"
+        ]
+        self.assertEqual(len(na_rows), 1)
 
     def test_status_update_rejects_non_local_origin(self):
         request = Request(

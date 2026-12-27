@@ -16,6 +16,8 @@ import { ApplicationsPage } from "./pages/ApplicationsPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { HomePage } from "./pages/HomePage";
 import { JobBotPage } from "./pages/JobBotPage";
+import { JobBotTerminalPage } from "./pages/JobBotTerminalPage";
+import { JobBotHistoryPage } from "./pages/JobBotHistoryPage";
 import { SettingsPage } from "./pages/SettingsPage";
 
 export type Theme = "light" | "dark";
@@ -31,6 +33,8 @@ function storedSidebarHidden(): boolean {
 function pageTitle(path: string): string {
   if (path.startsWith("/applications")) return "Applications Dashboard";
   if (path.startsWith("/overview")) return "Overview";
+  if (path.startsWith("/jobbot/terminal")) return "Bot Terminal";
+  if (path.startsWith("/jobbot/history")) return "Run History";
   if (path.startsWith("/jobbot")) return "JobBot Control Room";
   if (path.startsWith("/settings")) return "Workspace settings";
   return "Welcome to JobBot";
@@ -170,8 +174,17 @@ function Workspace({
           <NavLink to="/applications" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
             <span className="sidebar-icon">📋</span><span>Applications</span>
           </NavLink>
-          <NavLink to="/jobbot" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
-            <span className="sidebar-icon">🤖</span><span>Bot Studio</span><span className="sidebar-new">LOCAL</span>
+        </nav>
+        <div className="sidebar-section-label sidebar-bot-label">BOT STUDIO</div>
+        <nav className="sidebar-nav" aria-label="Bot Studio navigation">
+          <NavLink end to="/jobbot" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">🚀</span><span>Start Bot</span>
+          </NavLink>
+          <NavLink end={false} to="/jobbot/terminal" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">🖥️</span><span>Terminal</span>
+          </NavLink>
+          <NavLink end to="/jobbot/history" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">📜</span><span>Run History</span><span className="sidebar-new">LOCAL</span>
           </NavLink>
         </nav>
         <div className="sidebar-section-label sidebar-section-bottom">PREFERENCES</div>
@@ -245,6 +258,9 @@ function Workspace({
           <Route path="/overview" element={<DashboardPage />} />
           <Route path="/applications" element={<ApplicationsPage />} />
           <Route path="/jobbot" element={<JobBotPage />} />
+          <Route path="/jobbot/terminal" element={<JobBotTerminalPage />} />
+          <Route path="/jobbot/terminal/:id" element={<JobBotTerminalPage />} />
+          <Route path="/jobbot/history" element={<JobBotHistoryPage />} />
           <Route
             path="/settings"
             element={

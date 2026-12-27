@@ -337,9 +337,9 @@ def cmd_apply(a):
                       f"{'[cyan]DRY RUN (discovery only)[/]' if dry_run else '[bold]MANUAL APPLICATION PREP[/]'}")
         console.print(f"Search: {', '.join(keywords)} | location: {location or 'anywhere'}"
                       + (f" | posted: {posted}" if posted else ""))
-        count = google_jobs.apply(p, keywords, location, limit, dry_run=dry_run, posted=posted)
-        result = "listed" if dry_run else "prepared for manual application"
-        console.print(f"\n[bold green]Done: {count} Google job(s) {result}.[/]")
+        with tracker.batch_excel_updates():
+            count = google_jobs.apply(p, keywords, location, limit, dry_run=dry_run, posted=posted)
+        console.print(f"\n[bold green]Done: {count} Google job(s) found and tracked.[/]")
         return
 
     blank = [r["match"][0] for r in CFG.get("answers") or [] if str(r.get("answer", "")).strip() == ""]

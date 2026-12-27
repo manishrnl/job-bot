@@ -1,5 +1,9 @@
 # 🤖 JOB-BOT
 
+For the complete job-search implementation guide, including React, Spring Boot, CLI, LinkedIn,
+Google, URL, PDF, and tracking flows, see
+[How-job-search-works.md](./How-job-search-works.md).
+
 **A profile-driven job search assistant for tailored resumes, application preparation, and tracking.**
 
 jobbot imports a candidate profile, discovers matching jobs, tailors application materials to each
@@ -27,7 +31,8 @@ a resume.
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- 🟩 Node.js 18+ only if you plan to use Claude Code, Gemini CLI, or Codex CLI.
+- 🟩 Node.js 20.19+ or 22.12+ for the dashboard/toolchain; Claude Code, Gemini CLI, or
+  Codex CLI needs Node.js as well.
 
 ### 2. 📦 Install and launch
 
@@ -193,9 +198,17 @@ terminals from the repository root:
 
 ```powershell
 npm install --prefix frontend-react-web-pages
-# Terminal 1
+```
+
+In **Terminal 1**:
+
+```powershell
 mvn -f backend-spring\pom.xml spring-boot:run
-# Terminal 2
+```
+
+In **Terminal 2**:
+
+```powershell
 npm --prefix frontend-react-web-pages run dev
 ```
 
@@ -224,12 +237,18 @@ contact, answer, or visa files, generated application files, or browser sessions
 
 ## 📚 Documentation
 
+- 📚 [Documentation index](./docs/README.md)
+- 🧭 [How Job Search Works](./How-job-search-works.md)
 - 🚀 [Detailed setup guide](./docs/setup-guide.md)
 - 🔐 [AI backend credentials](./docs/resume-and-ai.md)
 - 🔎 [Google Jobs and SerpApi](./docs/google-jobs-guide.md)
 - 🛠️ [Command reference](./docs/command-reference.md)
 - ⚙️ [Configuration and local data](./docs/configuration-reference.md)
 - 🛡️ [Risks and troubleshooting](./docs/safety-and-troubleshooting.md)
+- 💼 [LinkedIn search and apply](./docs/how-linkedin-job-search.md)
+- 🔎 [Google Jobs implementation](./docs/how-google-job-search.md)
+- 🔗 [URL and manual workflows](./docs/how-url-and-manual-workflows.md)
+- 🖥️ [Dashboard task routing](./docs/how-dashboard-task-routing.md)
 
 ## 📄 License
 

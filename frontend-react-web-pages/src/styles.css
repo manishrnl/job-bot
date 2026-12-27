@@ -709,8 +709,8 @@ a {
 }
 
 .interactive-card:hover {
-  transform: translateY(-3px);
-  border-color: rgba(59, 130, 246, 0.52);
+/*  transform: translate(-3px , 5px);  *//* Undo it to view card lifting up animation across z axis to 3 px effect across pages*/
+border-color: rgba(59, 130, 246, 0.52);
   box-shadow: var(--shadow-hover);
 }
 
@@ -1784,6 +1784,16 @@ a.kpi-card {
 }
 
 @media (max-width: 760px) {
+  .terminal-task-log {
+    height: calc(100vh - 390px);
+    min-height: 330px;
+  }
+
+  .terminal-task-log.task-log-expanded {
+    height: calc(100vh - 180px);
+    min-height: 480px;
+  }
+
   body { padding: 12px; }
   .dashboard-container { gap: 14px; }
   .topbar { padding: 13px 15px; }
@@ -1861,7 +1871,8 @@ body {
 }
 
 .workspace-shell {
-  width: min(100%, 1720px);
+  width: 100%;
+  max-width: none;
   min-height: 100vh;
   display: grid;
   grid-template-columns: 252px minmax(0, 1fr);
@@ -1905,6 +1916,7 @@ body {
 .sidebar-brand small { color: var(--text-muted); font-size: 0.56rem; font-weight: 750; letter-spacing: 0.11em; }
 .sidebar-section-label { margin: 0 9px 10px; color: var(--text-muted); font-size: 0.59rem; font-weight: 800; letter-spacing: 0.12em; }
 .sidebar-section-bottom { margin-top: 28px; }
+.sidebar-bot-label { margin-top: 20px; }
 .sidebar-nav { display: flex; flex-direction: column; gap: 4px; }
 
 .sidebar-link {
@@ -1955,6 +1967,7 @@ body {
 .sidebar-signout:hover { background: var(--bg-elevated); color: var(--text-primary); }
 
 .workspace-main {
+  width: 100%;
   min-width: 0;
   display: flex;
   flex-direction: column;
@@ -2049,6 +2062,10 @@ body {
 
 .jobbot-page,
 .settings-page { display: flex; flex-direction: column; gap: 16px; }
+.jobbot-page {
+  width: 100%;
+  max-width: none;
+}
 .jobbot-layout { display: grid; grid-template-columns: minmax(0, 0.95fr) minmax(380px, 1.05fr); align-items: start; gap: 16px; }
 .jobbot-form-card,
 .task-panel,
@@ -2122,6 +2139,210 @@ body {
 .task-running { color: #2563eb; }
 .task-cancelled { color: #64748b; }
 .task-queued { color: #d97706; }
+
+.jobbot-page-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.jobbot-launch-card {
+  max-width: none;
+  width: 100%;
+  padding: 22px;
+}
+
+.jobbot-active-banner {
+  max-width: none;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(37, 99, 235, 0.18);
+  border-radius: 10px;
+  background: rgba(37, 99, 235, 0.055);
+}
+
+.jobbot-active-banner > div {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.jobbot-active-banner > div > div {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.jobbot-active-banner strong {
+  color: var(--text-primary);
+  font-size: 0.75rem;
+}
+
+.jobbot-active-banner small {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: Consolas, monospace;
+  font-size: 0.58rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.terminal-page-card,
+.history-card {
+  width: 100%;
+  max-width: none;
+  min-width: 0;
+  padding: 18px;
+}
+
+.terminal-task-meta {
+  min-height: 54px;
+  align-items: flex-start;
+  padding: 4px 4px 12px;
+}
+
+.terminal-task-actions {
+  display: flex;
+  flex: 0 0 auto;
+  gap: 8px;
+}
+
+.terminal-task-log {
+  width: 100%;
+  height: calc(100vh - 330px);
+  min-height: 420px;
+  max-height: none;
+  font-size: 0.78rem;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+}
+
+.terminal-task-log.task-log-expanded {
+  height: calc(100vh - 220px);
+  max-height: none;
+  min-height: 520px;
+}
+
+.terminal-task-log .task-log-line {
+  width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.history-toolbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 180px;
+  gap: 10px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.history-toolbar input,
+.history-toolbar select {
+  min-height: 42px;
+  padding: 9px 11px;
+  border: 1px solid var(--border-card);
+  border-radius: 8px;
+  background: var(--input-bg);
+  color: var(--text-primary);
+  font-size: 0.72rem;
+}
+
+.history-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.history-row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: 34px minmax(0, 1fr) minmax(150px, 220px);
+  align-items: center;
+  gap: 12px;
+  min-height: 82px;
+  padding: 10px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border-subtle);
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.history-row:hover {
+  background: var(--bg-elevated);
+}
+
+.history-row-main,
+.history-row-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.history-row-main strong {
+  color: var(--text-primary);
+  font-size: 0.78rem;
+}
+
+.history-row-main small,
+.history-row-meta small {
+  overflow: hidden;
+  color: var(--text-muted);
+  font-family: Consolas, monospace;
+  font-size: 0.58rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.history-row-meta {
+  align-items: flex-end;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .jobbot-page-actions {
+    width: 100%;
+    justify-content: flex-start;
+  }
+
+  .jobbot-active-banner,
+  .terminal-task-meta {
+    align-items: flex-start;
+  }
+
+  .jobbot-active-banner {
+    flex-direction: column;
+  }
+
+  .history-toolbar {
+    grid-template-columns: 1fr;
+  }
+
+  .history-row {
+    grid-template-columns: 34px minmax(0, 1fr);
+  }
+
+  .history-row-meta {
+    grid-column: 2;
+    align-items: flex-start;
+    text-align: left;
+  }
+
+  .terminal-task-actions {
+    width: 100%;
+  }
+}
 
 .settings-card { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
 .settings-card-heading { margin-bottom: 3px; }
@@ -2496,3 +2717,4 @@ body {
     flex-wrap: wrap;
   }
 }
+

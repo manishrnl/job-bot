@@ -1,8 +1,8 @@
 import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
-import { getApplications, updateStatus } from "../api";
+import { getAllApplications, invalidateApplicationCaches, updateStatus } from "../api";
 import { ErrorState, LoadingState } from "../components/LoadingState";
 import { PageHeading } from "../components/PageHeading";
 import { ScoreBadge, StatusBadge } from "../components/StatusBadge";
@@ -329,7 +329,7 @@ export function ApplicationsPage() {
     }, [searchInput]);
     useEffect(() => {
         let active = true;
-        getApplications({ search, filter, page, pageSize, sort, direction })
+        getAllApplications(reload > 0)
             .then((result) => {
             if (active) {
                 setData(result);
@@ -343,11 +343,64 @@ export function ApplicationsPage() {
         return () => {
             active = false;
         };
-    }, [search, filter, page, pageSize, sort, direction, reload]);
-    const firstRow = data?.total ? (data.page - 1) * data.pageSize + 1 : 0;
-    const lastRow = data ? Math.min(data.page * data.pageSize, data.total) : 0;
-    const rowCountLabel = data?.total
-        ? `${firstRow.toLocaleString()}–${lastRow.toLocaleString()} of ${data.total.toLocaleString()}`
+    }, [reload]);
+    const viewData = useMemo(() => {
+        if (!data) return null;
+        let rows = [...data.rows];
+        const query = search.trim().toLowerCase();
+        if (query) {
+            rows = rows.filter((row) => Object.values(row.values)
+                .some((value) => String(value ?? "").toLowerCase().includes(query)));
+        }
+        const statusHeader = data.headers.find((header) => isStatusHeader(header));
+        if (filter !== "ALL" && statusHeader) {
+            const wanted = filter.toLowerCase();
+            if (wanted === "pending") {
+                const pending = new Set(["apply manually", "draft-saved", "draft-local", "pending"]);
+                rows = rows.filter((row) => pending.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
+            }
+            else if (wanted === "excluded") {
+                const excluded = new Set(["excluded", "low-fit", "low match", "low-match"]);
+                rows = rows.filter((row) => excluded.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
+            }
+            else if (wanted === "error") {
+                const errors = new Set(["error", "stuck", "login error", "invalid url"]);
+                rows = rows.filter((row) => errors.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
+            }
+            else if (wanted === "other") {
+                const known = new Set(["applied", "apply manually", "draft-saved", "draft-local", "pending", "error", "stuck", "login error", "invalid url", "excluded", "low-fit", "low match", "low-match"]);
+                rows = rows.filter((row) => !known.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
+            }
+            else {
+                rows = rows.filter((row) => String(row.values[statusHeader] ?? "").trim().toLowerCase() === wanted);
+            }
+        }
+        const header = data.headers.find((item) => item.toLowerCase() === sort.toLowerCase());
+        if (header) {
+            rows.sort((left, right) => {
+                const a = String(left.values[header] ?? "").toLowerCase();
+                const b = String(right.values[header] ?? "").toLowerCase();
+                const compared = a.localeCompare(b, undefined, { numeric: true });
+                return direction === "asc" ? compared : -compared;
+            });
+        }
+        const total = rows.length;
+        const totalPages = Math.max(1, Math.ceil(total / pageSize));
+        const safePage = Math.min(Math.max(page, 1), totalPages);
+        const start = (safePage - 1) * pageSize;
+        return {
+            ...data,
+            rows: rows.slice(start, start + pageSize),
+            total,
+            page: safePage,
+            pageSize,
+            totalPages,
+        };
+    }, [data, search, filter, page, pageSize, sort, direction]);
+    const firstRow = viewData?.total ? (viewData.page - 1) * viewData.pageSize + 1 : 0;
+    const lastRow = viewData ? Math.min(viewData.page * viewData.pageSize, viewData.total) : 0;
+    const rowCountLabel = viewData?.total
+        ? `${firstRow.toLocaleString()}–${lastRow.toLocaleString()} of ${viewData.total.toLocaleString()}`
         : "0 applications";
     const updateFilter = (value) => {
         setFilter(value);
@@ -377,10 +430,12 @@ export function ApplicationsPage() {
         setError("");
         try {
             await updateStatus(row.id, status, data.version);
+            invalidateApplicationCaches();
             setNotice(`Status saved to applications.xlsm as “${status}”.`);
             setReload((value) => value + 1);
         }
         catch (reason) {
+            invalidateApplicationCaches();
             setError(reason instanceof Error ? reason.message : "Could not update this application's status.");
             setReload((value) => value + 1);
         }
@@ -407,7 +462,10 @@ export function ApplicationsPage() {
         }
     };
     if (!data && error) {
-        return _jsx(ErrorState, { message: error, onRetry: () => setReload((value) => value + 1) });
+        return _jsx(ErrorState, { message: error, onRetry: () => {
+            invalidateApplicationCaches();
+            setReload((value) => value + 1);
+        } });
     }
     if (!data)
         return _jsx(LoadingState, { label: "Reading applications.xlsm\u2026" });
@@ -432,7 +490,10 @@ export function ApplicationsPage() {
                             <button
                                 aria-label="Refresh applications"
                                 className="button button-secondary"
-                                onClick={() => setReload((value) => value + 1)}
+                                onClick={() => {
+                                    invalidateApplicationCaches();
+                                    setReload((value) => value + 1);
+                                }}
                                 title="Refresh applications from the backend"
                                 type="button"
                             >
@@ -463,7 +524,7 @@ export function ApplicationsPage() {
                 <ApplicationTable
                     busyId={busyId}
                     columnWidths={columnWidths}
-                    data={data}
+                    data={viewData ?? data}
                     direction={direction}
                     onCopyResumePath={handleCopyResumePath}
                     onColumnResize={(header, width) => {
@@ -475,12 +536,12 @@ export function ApplicationsPage() {
                 />
                 <div className="pagination-bar">
                     <span>
-                        Page {data.page} of {Math.max(data.totalPages, 1)} · {data.total.toLocaleString()} applications
+                        Page {viewData?.page ?? 1} of {Math.max(viewData?.totalPages ?? 1, 1)} · {(viewData?.total ?? 0).toLocaleString()} applications
                     </span>
                     <div className="pagination-actions">
                         <button
                             className="button button-secondary"
-                            disabled={data.page <= 1}
+                            disabled={(viewData?.page ?? 1) <= 1}
                             onClick={() => setPage((current) => Math.max(1, current - 1))}
                             type="button"
                         >
@@ -488,7 +549,7 @@ export function ApplicationsPage() {
                         </button>
                         <button
                             className="button button-secondary"
-                            disabled={!data.totalPages || data.page >= data.totalPages}
+                            disabled={!viewData?.totalPages || (viewData?.page ?? 1) >= viewData.totalPages}
                             onClick={() => setPage((current) => current + 1)}
                             type="button"
                         >

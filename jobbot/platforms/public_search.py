@@ -142,8 +142,30 @@ def _google_challenge_page(page):
     return any(marker in page for marker in ("unusual traffic", "/sorry/", "recaptcha"))
 
 
+def _google_configured_query(keyword, location="", search_settings=None):
+    """Build a Google Jobs query from live search settings without hardcoding role rules."""
+    settings = search_settings or {}
+    clean_keyword = str(keyword).strip()
+    if "|" in clean_keyword:
+        clean_keyword = clean_keyword.split("|", 1)[0].strip()
+    parts = [clean_keyword] if clean_keyword else []
+    parts.append("jobs")
+
+    experience_level = str(settings.get("experience_level") or "").strip()
+    if experience_level and experience_level.lower() not in {"any", "all"}:
+        parts.append(experience_level)
+
+    if location:
+        parts.append(str(location).strip())
+    return " ".join(part for part in parts if part).strip()
+
+
+def _is_remote_location(location):
+    return str(location or "").strip().casefold() in {"remote", "work from home", "wfh"}
+
+
 def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id: False,
-                           on_status=None, on_query=None):
+                           on_status=None, on_query=None, search_settings=None):
     """Search Google Jobs through SerpApi's documented JSON API."""
     if not api_key:
         raise ValueError("Set SERPAPI_API_KEY in the root .env file to use the SerpApi provider.")
@@ -157,18 +179,20 @@ def google_jobs_api_search(keywords, location, want, api_key, skip=lambda job_id
     seen = set()
     count = 0
     for keyword in keywords:
-        query = " ".join(part for part in (keyword, "jobs") if part).strip()
+        remote_location = _is_remote_location(location)
+        query_location = "Remote" if remote_location else ""
+        query = _google_configured_query(keyword, query_location, search_settings)
         search_params = {
             "engine": "google_jobs",
             "q": query,
             "api_key": api_key,
             "hl": "en",
         }
-        if location:
+        if location and not remote_location:
             search_params["location"] = location
         if on_query:
             display_url = "https://www.google.com/search?" + urllib.parse.urlencode({
-                "q": " ".join(part for part in (query, location) if part),
+                "q": " ".join(part for part in (query, "" if remote_location else location) if part),
                 "udm": "8",
                 "hl": "en",
             })
@@ -289,7 +313,7 @@ class _GoogleRenderer:
 
 
 def google_search(keywords, location, want, skip=lambda job_id: False, posted=None,
-                  on_status=None, on_query=None):
+                  on_status=None, on_query=None, search_settings=None):
     """Search Google's public Jobs panel and yield normalized external job links.
 
     Google may rate-limit or change its public HTML; this uses ordinary low-volume
@@ -312,7 +336,7 @@ def google_search(keywords, location, want, skip=lambda job_id: False, posted=No
         for keyword in keywords:
             if count >= want:
                 return
-            query = " ".join(part for part in (keyword, "jobs", location) if part).strip()
+            query = _google_configured_query(keyword, location, search_settings)
             params = {"q": query, "udm": "8", "hl": "en", "num": "10"}
             if posted:
                 try:

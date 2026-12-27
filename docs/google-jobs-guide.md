@@ -1,5 +1,9 @@
 # 🔎 Google Jobs guide
 
+For the complete implementation path from React to Spring, Python discovery, URL extraction,
+resume generation, and tracking, see [How Job Search Works](../How-job-search-works.md) and the
+focused [Google Job Search page](./how-google-job-search.md).
+
 ## 🔑 Required SerpApi setup
 
 To search Google Jobs through jobbot, users **must configure a SerpApi API key**. Get the key from
@@ -14,6 +18,16 @@ search:
 Keep the key private. The app reads it from `.env` into its runtime configuration; it is not saved
 to YAML. Do not put a real key in `config.example.yaml`, commit it, or share it in logs or screenshots.
 See the [configuration reference](./configuration-reference.md).
+
+## 🧪 Quick verification
+
+```powershell
+.\jb apply google --dry-run -n 3
+.\jb apply google -n 5
+```
+
+The first command is recommended for a SerpApi account or a new search. It still sends a provider
+request, but it skips resume and cover-letter generation.
 
 ## 🧭 Search from your profile
 
@@ -34,7 +48,15 @@ Repeated terms are deduplicated. The configured location is used unless `-l` ove
 letter workflows, saves the documents under `output/`, and records the result for manual application.
 You still apply on the employer's site; jobbot does not submit Google Jobs applications.
 
-## 🛡️ Why use the API provider?
+## 🛡️ Direct and SerpApi providers
+
+| Provider | Configure | Best use |
+|---|---|---|
+| 🌐 `direct` | `search.google_jobs_provider: direct` | Development or low-volume public Google search |
+| ☁️ `serpapi` | `search.google_jobs_provider: serpapi` plus `SERPAPI_API_KEY` | Structured search when direct Google traffic is challenged |
+
+The direct provider is supported by the code but can receive Google automated-traffic challenges.
+The SerpApi provider is recommended for routine structured searches.
 
 Direct requests to Google's public results may receive an automated-traffic challenge even when the
 same search opens normally in your browser. The browser and the bot's HTTP request can have different

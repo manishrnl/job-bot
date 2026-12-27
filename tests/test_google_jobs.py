@@ -89,6 +89,20 @@ class TestGoogleJobSearch(unittest.TestCase):
         self.assertIn("Java Developer", query["q"][0])
         self.assertEqual(get.call_args.kwargs, {"tries": 1})
 
+    def test_google_search_query_uses_configured_exclusions_and_requirements(self):
+        settings = {
+            "experience_level": "fresher",
+            "exclude_title_words": ["senior", "lead", "manager"],
+            "exclude_skills": ["Angular", "C#"],
+            "required_skills_any": ["Java", "React", "Spring Boot"],
+            "max_required_experience_years": 1,
+        }
+        query = public_search._google_configured_query("Java Developer", "Delhi", settings)
+
+        self.assertIn("fresher", query)
+        self.assertIn("Java Developer", query)
+        self.assertIn("Delhi", query)
+
     def test_google_search_reports_each_search_url(self):
         urls = []
         with mock.patch.object(public_search, "_get", return_value=GOOGLE_JOBS_HTML), \
@@ -142,6 +156,28 @@ class TestGoogleJobSearch(unittest.TestCase):
         self.assertTrue(jobs[0]["jd"].startswith("Java and Spring Boot"))
         self.assertNotIn("test-secret-key", displayed_urls[0])
         self.assertIn("test-secret-key", urlopen.call_args.args[0].full_url)
+
+    def test_serpapi_remote_location_is_query_only(self):
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps({
+            "jobs_results": [],
+        }).encode()
+        displayed_urls = []
+        with mock.patch.object(public_search.urllib.request, "urlopen", return_value=response) as urlopen:
+            list(public_search.google_jobs_api_search(
+                ["Java Developer"],
+                "Remote",
+                5,
+                "test-secret-key",
+                on_query=displayed_urls.append,
+            ))
+
+        request_url = urlopen.call_args.args[0].full_url
+        params = parse_qs(urlparse(request_url).query)
+        self.assertNotIn("location", params)
+        self.assertIn("Remote", params["q"][0])
+        preview_params = parse_qs(urlparse(displayed_urls[0]).query)
+        self.assertIn("Java Developer", preview_params["q"][0])
 
     def test_serpapi_http_errors_include_redacted_provider_message(self):
         error = HTTPError(
@@ -349,6 +385,32 @@ class TestGoogleJobSearch(unittest.TestCase):
         record_job.assert_called_once_with(
             "google", "google-1", "Software Engineer", "Acme", job["url"],
             "dry_run", note="Discovered via Google Jobs; no resume generated.",
+        )
+
+    def test_google_limit_counts_jobs_checked_even_when_none_are_prepared(self):
+        jobs = [
+            {
+                "id": f"google-{index}",
+                "title": f"Software Engineer {index}",
+                "company": "Acme",
+                "location": "Remote",
+                "url": f"https://jobs.example.com/role-{index}",
+            }
+            for index in range(12)
+        ]
+
+        with mock.patch.dict(google_jobs.CFG["search"], {"google_jobs_provider": "direct"}), \
+             mock.patch.object(google_jobs, "search_locations", return_value=["Remote"]), \
+             mock.patch.object(google_jobs.public_search, "google_search", return_value=iter(jobs)), \
+             mock.patch.object(google_jobs.jobpage, "extract", side_effect=RuntimeError("blocked")), \
+             mock.patch.object(google_jobs.tracker, "record") as record_job:
+            count = google_jobs.apply({"skills": []}, ["Software Engineer"], "Remote", 10)
+
+        self.assertEqual(count, 10)
+        self.assertEqual(record_job.call_count, 10)
+        self.assertEqual(
+            [call.args[1] for call in record_job.call_args_list],
+            [f"google-{index}" for index in range(10)],
         )
 
     def test_google_live_mode_is_rejected(self):

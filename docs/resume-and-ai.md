@@ -30,7 +30,11 @@ service configured by the base URL.
 | 💎 **Gemini CLI** | `npm install -g @google/gemini-cli` | Run `gemini` and complete its sign-in flow; set `ai.backend: gemini`. |
 | 🟢 **Codex CLI** | `npm install -g @openai/codex` | Run `codex login`; set `ai.backend: codex`. |
 
-## Do not use `ollama` as `scrapping jobs + generating resume + cover letter etc` needs powerful model such as `gemini,claude etc` which can't be served from `ollama` .
+### ⚠️ Ollama and local models
+
+Do not use Ollama or a similarly weak local model for the complete scrape, resume, and cover-letter
+workflow. Profile extraction and job tailoring need strong instruction following and a sufficiently
+large context window. Prefer Claude, Gemini, Codex, or a capable OpenAI-compatible API for normal use.
 
 Claude Code is invoked as a CLI; this project does **not** implement Anthropic's native Messages API.
 Do not use a native Anthropic API key as `AI_API_KEY` unless using an OpenAI-compatible gateway
@@ -38,7 +42,7 @@ that accepts that key and supports the chat-completions endpoint.
 
 Keep API keys in the ignored root `.env`, not in YAML or shared terminal logs.
 
-With `ai.backend: auto`, jobbot checks for `claude`, `gemini`and `codex` in that order.
+With `ai.backend: auto`, jobbot checks for `claude`, `gemini`, and `codex` in that order.
 Set a specific backend to force it. API mode has no separate fast model or automatic model fallback.
 
 ### 🔎 Google Jobs provider credentials

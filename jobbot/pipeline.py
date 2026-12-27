@@ -1,6 +1,7 @@
 """Shared steps: tailor a resume for one job, render it, print the report."""
 import datetime
 import json
+import os
 
 from rich.console import Console
 from rich.table import Table
@@ -8,7 +9,11 @@ from rich.text import Text
 
 from . import render, tailor
 
-console = Console()
+try:
+    console_width = max(500, int(os.getenv("JOBBOT_CONSOLE_WIDTH", "5000") or "5000"))
+except (TypeError, ValueError):
+    console_width = 5000
+console = Console(width=console_width)
 
 
 def log(level, message):

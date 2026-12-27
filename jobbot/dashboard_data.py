@@ -335,13 +335,6 @@ class ApplicationWorkbook:
     ) -> dict[str, object]:
         snapshot = self.snapshot()
         rows = list(snapshot["rows"])
-        resume_index = _field_index(snapshot["headers"], {"resume pdf", "resume", "cv"})
-        if resume_index is not None:
-            resume_header = snapshot["headers"][resume_index]
-            rows = [
-                row for row in rows
-                if str(row["values"].get(resume_header) or "").strip().casefold() != "n/a"
-            ]
 
         query = search.strip().casefold()
         filter_value = status_filter.strip().casefold()
@@ -389,7 +382,7 @@ class ApplicationWorkbook:
             )
 
         total = len(rows)
-        page_size = min(max(page_size, 1), 100)
+        page_size = min(max(page_size, 1), 10000)
         total_pages = (total + page_size - 1) // page_size
         page = min(max(page, 1), max(total_pages, 1))
         start = (page - 1) * page_size

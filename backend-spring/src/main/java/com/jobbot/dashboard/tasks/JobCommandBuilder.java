@@ -46,15 +46,7 @@ public class JobCommandBuilder {
           command.addAll(List.of("--url", url));
         }
       }
-      case LINKEDIN_SEARCH -> addSearch(command, request, "linkedin", true);
-      case LINKEDIN_APPLY -> {
-        if (!request.dryRun() && !request.confirmSubmission()) {
-          throw new ResponseStatusException(
-              HttpStatus.BAD_REQUEST, "Confirm live LinkedIn submissions before starting.");
-        }
-        addSearch(command, request, "linkedin", request.dryRun());
-        if (!request.dryRun()) command.add("--live");
-      }
+      case LINKEDIN_SEARCH, LINKEDIN_APPLY -> addLinkedInSearch(command, request);
       case GOOGLE_JOBS -> {
         if (splitKeywords(request.keywords()).stream().anyMatch(this::isHttpUrl)) {
           throw new ResponseStatusException(
@@ -114,6 +106,15 @@ public class JobCommandBuilder {
     }
     if (!posted.isBlank()) command.addAll(List.of("--posted", posted));
     if (dryRun) command.add("--dry-run");
+  }
+
+  private void addLinkedInSearch(List<String> command, JobTaskRequest request) {
+    if (!request.dryRun() && !request.confirmSubmission()) {
+      throw new ResponseStatusException(
+          HttpStatus.BAD_REQUEST, "Confirm live LinkedIn submissions before starting.");
+    }
+    addSearch(command, request, "linkedin", request.dryRun());
+    if (!request.dryRun()) command.add("--live");
   }
 
   private List<String> splitKeywords(String value) {

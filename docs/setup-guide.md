@@ -1,5 +1,9 @@
 # 🚀 Setup guide
 
+This guide takes a clean checkout through setup, profile import, the first search, and browser
+dashboard launch. See [How Job Search Works](../How-job-search-works.md) for the implementation
+path.
+
 ## ✅ Requirements
 
 - 🪟 Windows first-run setup requires `winget` (App Installer), an internet connection, and
@@ -11,11 +15,12 @@
 - 🌐 Jobbot automation uses installed Chrome when available, with Playwright Chromium as a fallback.
   Excel LinkedIn links open in Microsoft Edge. Install Edge from
   [microsoft.com/edge/download](https://www.microsoft.com/edge/download) before using the tracker.
-- 🧠 Node.js 18+ is only required if you install a CLI-based AI backend.
+- 🧠 Node.js 20.19+ or 22.12+ is required by the dashboard/toolchain setup. Claude, Gemini, or
+  Codex CLI backends also require a compatible Node.js installation.
 
 ## 📦 Install
 
-### 🪟 Windows
+### 🪟 Windows first run
 
 ```powershell
 git clone https://github.com/manishrnl/job-bot.git
@@ -30,7 +35,12 @@ administrator approval only when system-wide installation or environment-variabl
 needed. To prepare the project without starting the services, run
 `powershell -ExecutionPolicy Bypass -File setup.ps1`.
 
-Use `.\jb` for commands on Windows.
+`Launch JobBot.bat` is the recommended one-click Windows entry point. It calls
+`setup.ps1 -Launch`, which can install or update system tools, prepare dependencies, start the
+dashboard, and open it.
+
+Use `Start JobBot.cmd` to run setup and startup separately. It calls `setup.ps1` and
+`scripts/start-dashboard.ps1` in sequence. Use `.\jb` for terminal commands on Windows.
 
 ### 🐧 macOS / Linux
 
@@ -133,10 +143,15 @@ npm install --prefix frontend-react-web-pages
 
 Then run the following in two separate terminals from the project root:
 
+In **Terminal 1**:
+
 ```powershell
-# Terminal 1
 mvn -f backend-spring\pom.xml spring-boot:run
-# Terminal 2
+```
+
+In **Terminal 2**:
+
+```powershell
 npm --prefix frontend-react-web-pages run dev
 ```
 
@@ -148,3 +163,7 @@ Boot on port 8080.
 - 🛠️ Browse the [command reference](./command-reference.md).
 - ✍️ Learn about [resume generation and AI backends](./resume-and-ai.md).
 - 🗂️ Check the [configuration reference](./configuration-reference.md).
+- 🔎 Learn exactly how [LinkedIn](./how-linkedin-job-search.md),
+  [Google](./how-google-job-search.md),
+  [URL/manual](./how-url-and-manual-workflows.md), and
+  [dashboard tasks](./how-dashboard-task-routing.md) work.

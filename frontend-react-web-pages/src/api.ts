@@ -7,6 +7,29 @@ import type {
   StatusUpdateResult,
 } from "./types";
 
+const DASHBOARD_CACHE_KEY = "jobbot-dashboard-cache";
+const APPLICATIONS_CACHE_KEY = "jobbot-applications-cache";
+
+function readCache<T>(key: string): T | null {
+  try {
+    const value = window.sessionStorage.getItem(key);
+    return value ? JSON.parse(value) as T : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCache<T>(key: string, value: T): void {
+  try {
+    window.sessionStorage.setItem(key, JSON.stringify(value));
+  } catch {
+    // Cache storage is optional; the in-memory page state remains usable.
+  }
+}
+
+let dashboardMemoryCache: DashboardData | null = null;
+let applicationsMemoryCache: ApplicationsData | null = null;
+
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
     cache: "no-store",
@@ -30,8 +53,53 @@ async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   return payload as T;
 }
 
-export function getDashboard(): Promise<DashboardData> {
-  return requestJson<DashboardData>("/api/dashboard");
+export function getDashboard(forceRefresh = false): Promise<DashboardData> {
+  if (!forceRefresh) {
+    if (dashboardMemoryCache) return Promise.resolve(dashboardMemoryCache);
+    const cached = readCache<DashboardData>(DASHBOARD_CACHE_KEY);
+    if (cached) {
+      dashboardMemoryCache = cached;
+      return Promise.resolve(cached);
+    }
+  }
+  return requestJson<DashboardData>("/api/dashboard").then((result) => {
+    dashboardMemoryCache = result;
+    writeCache(DASHBOARD_CACHE_KEY, result);
+    return result;
+  });
+}
+
+export function invalidateApplicationCaches(): void {
+  applicationsMemoryCache = null;
+  try {
+    window.sessionStorage.removeItem(APPLICATIONS_CACHE_KEY);
+  } catch {
+    // Cache storage is optional.
+  }
+}
+
+export function getAllApplications(forceRefresh = false): Promise<ApplicationsData> {
+  if (!forceRefresh) {
+    if (applicationsMemoryCache) return Promise.resolve(applicationsMemoryCache);
+    const cached = readCache<ApplicationsData>(APPLICATIONS_CACHE_KEY);
+    if (cached) {
+      applicationsMemoryCache = cached;
+      return Promise.resolve(cached);
+    }
+  }
+  const query = new URLSearchParams({
+    search: "",
+    filter: "ALL",
+    page: "1",
+    page_size: "10000",
+    sort: "Date",
+    direction: "desc",
+  });
+  return requestJson<ApplicationsData>(`/api/applications?${query.toString()}`).then((result) => {
+    applicationsMemoryCache = result;
+    writeCache(APPLICATIONS_CACHE_KEY, result);
+    return result;
+  });
 }
 
 export function getApplications(params: {
@@ -110,6 +178,10 @@ export function logout(): Promise<{ ok: boolean }> {
 
 export function getTasks(): Promise<JobTask[]> {
   return requestJson<JobTask[]>("/api/tasks");
+}
+
+export function getTask(id: string): Promise<JobTask> {
+  return requestJson<JobTask>(`/api/tasks/${encodeURIComponent(id)}`);
 }
 
 export function startTask(request: JobTaskRequest): Promise<JobTask> {

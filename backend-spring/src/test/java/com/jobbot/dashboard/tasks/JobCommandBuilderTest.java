@@ -14,10 +14,10 @@ class JobCommandBuilderTest {
   private final JobCommandBuilder builder = new JobCommandBuilder("../");
 
   @Test
-  void linkedinSearchBuildsOnlyTheDryRunArgumentList() {
+  void linkedinSearchUsesTheSelectedDryRunMode() {
     List<String> command = builder.build(new JobTaskRequest(
         JobAction.LINKEDIN_SEARCH, "Backend Engineer & whoami,Data Analyst", "", "Remote",
-        1, "24h", false, false));
+        1, "24h", true, false));
 
     assertEquals("apply", command.get(2));
     assertEquals("linkedin", command.get(3));
@@ -82,7 +82,24 @@ class JobCommandBuilderTest {
   }
 
   @Test
-  void liveLinkedinApplyRequiresExplicitConfirmation() {
+  void liveLinkedinSearchRequiresExplicitConfirmation() {
+    assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
+        JobAction.LINKEDIN_SEARCH, "Backend Engineer", "", "Remote",
+        1, null, false, false)));
+  }
+
+  @Test
+  void confirmedLiveLinkedinSearchUsesExplicitLiveMode() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.LINKEDIN_SEARCH, "Backend Engineer", "", "Remote",
+        1, null, false, true));
+
+    assertTrue(command.contains("--live"));
+    assertFalse(command.contains("--dry-run"));
+  }
+
+  @Test
+  void liveLinkedinApplyStillRequiresExplicitConfirmation() {
     assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
         JobAction.LINKEDIN_APPLY, "Backend Engineer", "", "Remote",
         1, null, false, false)));

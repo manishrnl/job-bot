@@ -1,5 +1,23 @@
 # 🛠️ Command reference
 
+For a complete implementation map from the React/Bot Studio frontend through Spring Boot and
+Python modules, see [How Job Search Works](../How-job-search-works.md).
+
+## ✅ Before the first run
+
+```powershell
+.\jb init "$HOME\Downloads\Profile.pdf"
+.\jb complete
+.\jb apply google --dry-run -n 3
+.\jb apply linkedin -n 3
+```
+
+Keep LinkedIn live mode separate and explicit:
+
+```powershell
+.\jb apply linkedin --live -n 1
+```
+
 Run commands from the repository directory. On Windows, use `.\jb`; on macOS and Linux, use `./jb`.
 
 ## 📅 Common workflows
@@ -70,3 +88,49 @@ The Google workflow prepares documents and never submits applications.
 
 ⚠️ `--dry-run` still performs job discovery. For Google Jobs, the provider request may count
 toward your SerpApi usage.
+
+## 🧭 Platform behavior matrix
+
+| Command/workflow | Submits automatically? | Produces resume? | Produces cover letter? |
+|---|---:|---:|---:|
+| `apply google --dry-run` | ❌ No | ❌ No | ❌ No |
+| `apply google` | ❌ No | ✅ Yes | ✅ Yes |
+| `apply linkedin` | ❌ No | ✅ Yes | Workflow-dependent | 
+| `apply linkedin --live` | ✅ Only LinkedIn Easy Apply flow | ✅ Yes | Workflow-dependent |
+| `manual linkedin` | ❌ No | ✅ Yes | No by default |
+| `build --url` | ❌ No | ✅ Yes | ❌ No |
+| `prepare --url` | ❌ No | ✅ Yes | ✅ Yes |
+| `apply url` | ❌ No | Browser prefill only | ❌ No |
+
+## 🧪 Complete safe run sequence
+
+Use this sequence for a first-time run:
+
+```powershell
+# 1. Import and verify the profile
+.\jb init "$HOME\Downloads\Profile.pdf"
+.\jb complete
+
+# 2. Build a general resume
+.\jb build --role "Backend Engineer"
+
+# 3. Discover Google Jobs without generating documents
+.\jb apply google --dry-run -n 3
+
+# 4. Discover LinkedIn jobs without submitting
+.\jb apply linkedin -n 3
+
+# 5. Prepare one manual URL application
+.\jb prepare --url "https://company.example/careers/backend-engineer"
+
+# 6. Review tracked results
+.\jb stats
+.\jb history -n 20
+```
+
+Only after reviewing results, credentials, and browser forms should live LinkedIn submission be
+enabled:
+
+```powershell
+.\jb apply linkedin --live -n 1
+```

@@ -1,5 +1,29 @@
 # ⚙️ Configuration reference
 
+Use this page as the configuration map for terminal and browser runs. The implementation overview is
+[How Job Search Works](../How-job-search-works.md).
+
+## 🚀 Fast configuration workflow
+
+1. Import the profile:
+
+   ```powershell
+   .\jb init "$HOME\Downloads\Profile.pdf"
+   .\jb complete
+   ```
+
+2. Edit `settings/job-search.yaml`.
+3. Edit `settings/application-settings.yaml`.
+4. Edit `settings/country-settings.yaml`.
+5. Edit `settings/visa-status.yaml`.
+6. Edit `settings/answers.yaml`.
+7. Start discovery in dry-run mode:
+
+   ```powershell
+   .\jb apply google --dry-run -n 3
+   .\jb apply linkedin -n 3
+   ```
+
 Settings are split across YAML files in `settings/`, created with safe defaults during setup.
 Personal profile, contact, links, answer, and work-authorization files are Git-ignored. API keys are
 kept in the ignored root `.env` file and loaded into runtime configuration; never put credentials or
@@ -26,6 +50,22 @@ personal information in `config.example.yaml`. Run `.\jb complete` to update the
 | 🏠 `country.outside_home_work_modes` | `["remote"]` | Allowed work modes for jobs outside your home country (`remote`, `hybrid`). |
 | 🚚 `country.want_to_apply_for_jobs_if_strictly_wants_to_relocate_to_their_country` | `false` | Allow foreign jobs that explicitly require living in or relocating to that country; a matching work authorization is still required. |
 | 🏠 `search.remote_only` | `false` | Restrict searches to explicitly remote jobs, including at home. |
+
+## 🌍 Country and visa behavior
+
+The search gate can reject jobs that:
+
+- Require a specific country or local residency.
+- Require relocation unless relocation is explicitly allowed.
+- Require an unstated or missing work authorization.
+- Do not match the allowed outside-home work modes.
+- Do not match fresher/experience constraints.
+
+Configure these files:
+
+- `settings/country-settings.yaml`
+- `settings/visa-status.yaml`
+- `settings/employment-type.yaml`
 
 ## 📄 Resume and application settings
 

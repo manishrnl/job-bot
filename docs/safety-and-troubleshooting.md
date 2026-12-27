@@ -1,5 +1,31 @@
 # 🛡️ Risks and troubleshooting
 
+Use this guide before running a live application workflow. For exact implementation details, read
+[How Job Search Works](../How-job-search-works.md).
+
+## ✅ Preflight checklist
+
+Before a first run:
+
+1. 🔐 Add the required AI credential or authenticate its CLI.
+2. 🧑‍💼 Verify `settings/profile.yaml`.
+3. 🔎 Verify `settings/job-search.yaml`.
+4. 🛂 Verify `settings/country-settings.yaml` and `settings/visa-status.yaml`.
+5. 📝 Verify `settings/answers.yaml`.
+6. 🎯 Verify limits and thresholds in `settings/application-settings.yaml`.
+7. 🌐 For LinkedIn, run `.\jb login linkedin`.
+8. 🧪 Start with `--dry-run`.
+9. 📊 Keep `data/applications.xlsm` closed while editing status values.
+
+Example verification sequence:
+
+```powershell
+.\jb stats
+.\jb apply google --dry-run -n 3
+.\jb apply linkedin -n 3
+.\jb apply linkedin --live -n 1
+```
+
 ## ⚠️ Risks
 
 - 🔗 LinkedIn's Terms of Service forbid automation, so automated activity can restrict your account.
@@ -31,8 +57,94 @@
 | 🪟 Windows says scripts are disabled | Run `powershell -ExecutionPolicy Bypass -File setup.ps1`. |
 | 🐍 Windows cannot find Python | Install Python from [python.org](https://www.python.org/downloads/) and enable PATH setup. |
 
+### 🔐 Login problems
+
+Run:
+
+```powershell
+.\jb login linkedin
+```
+
+If a Chrome profile is already logged in, use:
+
+```powershell
+.\jb use-chrome --profile "Default"
+```
+
+The bot's browser data is stored under `data/browser_profile/`. Do not copy private browser folders
+into Git or source archives.
+
+### 🤖 AI backend problems
+
+Check:
+
+- `settings/ai.yaml` for `ai.backend`.
+- The root `.env` for the matching key or `ANTHROPIC_API_KEY`.
+- CLI login for Claude, Gemini, or Codex.
+- `ai.timeout` if calls time out.
+- The [resume and AI guide](./resume-and-ai.md).
+
+For API mode, verify that `ai.api_base` points to an OpenAI-compatible chat-completions provider.
+
+### 🔎 Job discovery problems
+
+If Google finds no jobs:
+
+1. Try a broader keyword.
+2. Try a configured location.
+3. Check SerpApi credentials.
+4. Remove a posted-time filter if using SerpApi.
+5. Confirm the provider is `serpapi` or that direct public search is not challenged.
+
+If LinkedIn finds no jobs:
+
+1. Check that the LinkedIn session is healthy.
+2. Try a broader keyword.
+3. Remove a short posted-time filter.
+4. Check `search.remote_only`.
+5. Check duplicate tracking in `data/jobs.db`.
+
+Read [LinkedIn Job Search](./how-linkedin-job-search.md) and
+[Google Job Search](./how-google-job-search.md).
+
+### 📄 Resume or page-extraction problems
+
+If a URL cannot be read:
+
+- Use `jb prepare --jd jd.txt --url <URL>` with a local JD.
+- Use `jb build --url <URL>` for a structured or browser-readable page.
+- Save a public job description locally and pass it to `--jd`.
+- Inspect the original page for login requirements or bot blocking.
+
+The extractor is [../jobbot/jobpage.py](../jobbot/jobpage.py).
+
+### 📊 Workbook problems
+
+Raw history is in `data/jobs.db`. The workbook is `data/applications.xlsm`.
+
+If Spring cannot read or update the workbook:
+
+1. Close Excel.
+2. Check `output/dashboard/python-api.log`.
+3. Check `output/dashboard/spring-boot.log`.
+4. Retry the dashboard after the Python API becomes healthy.
+
+Status updates are handled through
+[../jobbot/dashboard_data.py](../jobbot/dashboard_data.py) and
+[../jobbot/web.py](../jobbot/web.py).
+
 ## 🧪 Debug files
 
 When a supported browser workflow encounters a page issue, inspect files under `data/debug/`.
 These files can contain personal or application details; do not post them publicly without removing
 sensitive data.
+
+Also inspect:
+
+- `output/dashboard/python-api.log`
+- `output/dashboard/spring-boot.log`
+- `output/dashboard/spring-boot-error.log`
+- `data/debug/`
+- `data/drafts/`
+
+Remove credentials and personal details before sharing a screenshot or log.
