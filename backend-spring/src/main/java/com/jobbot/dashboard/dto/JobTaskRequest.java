@@ -14,4 +14,19 @@ public record JobTaskRequest(
     @Pattern(regexp = "^(30m|1h|6h|24h|3d|1w)?$", message = "Choose a supported posted-time filter.")
     String posted,
     boolean dryRun,
-    boolean confirmSubmission) {}
+    boolean confirmSubmission,
+    @Size(max = 300) String title,
+    @Size(max = 300) String company,
+    @Size(max = 50000) String description) {
+  public JobTaskRequest(
+      JobAction action,
+      String keywords,
+      String url,
+      String location,
+      Integer limit,
+      String posted,
+      boolean dryRun,
+      boolean confirmSubmission) {
+    this(action, keywords, url, location, limit, posted, dryRun, confirmSubmission, "", "", "");
+  }
+}

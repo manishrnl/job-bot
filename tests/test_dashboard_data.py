@@ -176,43 +176,36 @@ class TestApplicationDashboardData(unittest.TestCase):
         expected_statuses = [
             "All",
             "Applied",
-            "Interested",
-            "To Apply",
             "Apply Manually",
-            "Draft-Saved",
-            "Draft-Local",
-            "Pending",
-            "On Hold",
-            "Interview",
-            "Interviewing",
-            "Assessment",
-            "Offer",
-            "Rejected",
-            "Withdrawn",
+            "Asks For Money",
             "Closed",
-            "External",
-            "Requires VISA",
-            "Needs 2+ Years Of Experience",
-            "Excluded",
-            "Low-Fit",
-            "Low-Match",
-            "Stuck",
-            "Invalid URL",
+            "Draft",
             "Error",
+            "External",
+            "Invalid URL",
+            "Low-Fit",
+            "2+ Years Of Exp.",
             "Other",
+            "Requires VISA",
         ]
         self.assertEqual(snapshot["statuses"][:len(expected_statuses)], expected_statuses)
-        self.assertTrue({"Dry-Run", "Login Error"}.issubset(snapshot["statuses"]))
+        asks_version = self.service.update_status(
+            snapshot["rows"][0]["id"], "Asks For Money", snapshot["version"]
+        )
+        asks_updated = self.service.snapshot()
+        self.assertEqual(
+            asks_updated["rows"][0]["values"]["Status"], "Asks For Money"
+        )
 
         updated_version = self.service.update_status(
-            snapshot["rows"][0]["id"], "Interviewing", snapshot["version"]
+            asks_updated["rows"][0]["id"], "Closed", asks_version
         )
         updated = self.service.snapshot()
         self.assertNotEqual(updated_version, snapshot["version"])
-        self.assertEqual(updated["rows"][0]["values"]["Status"], "Interviewing")
-        filtered = self.service.list_applications(status_filter="Interviewing")
+        self.assertEqual(updated["rows"][0]["values"]["Status"], "Closed")
+        filtered = self.service.list_applications(status_filter="Closed")
         self.assertEqual(filtered["total"], 1)
-        self.assertEqual(filtered["rows"][0]["values"]["Status"], "Interviewing")
+        self.assertEqual(filtered["rows"][0]["values"]["Status"], "Closed")
 
 
 if __name__ == "__main__":

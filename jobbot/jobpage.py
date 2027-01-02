@@ -215,8 +215,6 @@ def extract(url):
     description = (description or _plain_text(parser.meta.get("og:description"))
                    or _plain_text(parser.meta.get("description"))
                    or _plain_text(" ".join(parser.body)))
-    if not title:
-        raise ValueError("Could not find the job title on this page")
     if len(description) < 80:
         raise ValueError(
             "Could not extract a full job description from this URL. "

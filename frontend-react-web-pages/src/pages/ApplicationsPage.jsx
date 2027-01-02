@@ -2,30 +2,11 @@ import { jsx as _jsx, jsxs as _jsxs } from "react/jsx-runtime";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Link, useSearchParams } from "react-router-dom";
-import { getAllApplications, invalidateApplicationCaches, updateStatus } from "../api";
+import { getAllApplications, getApplicationsVersion, invalidateApplicationCaches, updateStatus } from "../api";
 import { ErrorState, LoadingState } from "../components/LoadingState";
 import { PageHeading } from "../components/PageHeading";
 import { ScoreBadge, StatusBadge } from "../components/StatusBadge";
 import { findRowHeader, formatDate, isResumeHeader, isUrlHeader, normalizeHeader, resumeUrl, textValue, } from "../utils";
-const FILTERS = [
-    "ALL",
-    "Applied",
-    "Apply Manually",
-    "Closed",
-    "Draft-Local",
-    "Draft-Saved",
-    "Error",
-    "Excluded",
-    "External",
-    "Invalid URL",
-    "Low-Fit",
-    "Low-Match",
-    "Needs 2+ Years Of Experience",
-    "Other",
-    "Requires VISA",
-    "Stuck",
-];
-const DEFAULT_STATUS_OPTIONS = FILTERS.map((filter) => filter === "ALL" ? "All" : filter);
 const COLUMN_WIDTHS_STORAGE_KEY = "jobbot-dashboard-application-column-widths";
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 800;
@@ -50,6 +31,19 @@ function storedColumnWidths() {
 }
 function isStatusHeader(header) {
     return ["status", "application status"].includes(normalizeHeader(header));
+}
+function statusMatchesFilter(status, filter) {
+    const current = String(status ?? "").trim().toLowerCase();
+    const selected = String(filter ?? "ALL").trim().toLowerCase();
+    if (selected === "all") return true;
+    if (selected === "pending") return ["apply manually", "draft"].includes(current);
+    if (selected === "error") return ["error", "invalid url"].includes(current);
+    if (selected === "excluded") return ["low-fit", "2+ years of exp."].includes(current);
+    if (selected === "other") {
+        return !["applied", "apply manually", "draft", "error", "invalid url",
+            "low-fit", "2+ years of exp."].includes(current);
+    }
+    return current === selected;
 }
 function isScoreHeader(header) {
     const normalized = normalizeHeader(header);
@@ -171,26 +165,34 @@ function StatusPicker({ value, statuses, busy, jobLabel, onChange, rowNumber, })
         };
     }, [open]);
     useEffect(() => () => cancelClose(), []);
-    return (_jsxs("div", { className: "status-menu", children: [_jsxs("button", { "aria-controls": menuId, "aria-expanded": open, "aria-haspopup": "true", "aria-label": `Change status for ${jobLabel}. Current status: ${value || "Unspecified"}`, className: "status-trigger", disabled: busy, onClick: () => {
-                    pinnedOpen.current = true;
+    return (_jsxs("div", {
+        className: "status-menu", children: [_jsxs("button", {
+            "aria-controls": menuId, "aria-expanded": open, "aria-haspopup": "true", "aria-label": `Change status for ${jobLabel}. Current status: ${value || "Unspecified"}`, className: "status-trigger", disabled: busy, onClick: () => {
+                pinnedOpen.current = true;
+                cancelClose();
+                setOpen(true);
+            }, onMouseEnter: () => {
+                cancelClose();
+                setOpen(true);
+            }, onMouseLeave: () => {
+                if (!pinnedOpen.current)
+                    scheduleClose();
+            }, ref: triggerRef, type: "button", children: [_jsx(StatusBadge, { value: value }), _jsx("span", { "aria-hidden": "true", className: "status-trigger-caret", children: "\u25BE" })]
+        }), open && position ? createPortal(_jsx("div", {
+            "aria-label": `Available statuses for ${jobLabel}`, className: "status-menu-popover", id: menuId, onMouseEnter: cancelClose, onMouseLeave: () => {
+                if (!pinnedOpen.current)
+                    scheduleClose();
+            }, ref: menuRef, role: "group", style: { top: position.top, left: position.left }, children: statuses.map((status) => (_jsx("button", {
+                "aria-current": status === value ? "true" : undefined, className: "status-option", disabled: busy, onClick: () => {
+                    pinnedOpen.current = false;
                     cancelClose();
-                    setOpen(true);
-                }, onMouseEnter: () => {
-                    cancelClose();
-                    setOpen(true);
-                }, onMouseLeave: () => {
-                    if (!pinnedOpen.current)
-                        scheduleClose();
-                }, ref: triggerRef, type: "button", children: [_jsx(StatusBadge, { value: value }), _jsx("span", { "aria-hidden": "true", className: "status-trigger-caret", children: "\u25BE" })] }), open && position ? createPortal(_jsx("div", { "aria-label": `Available statuses for ${jobLabel}`, className: "status-menu-popover", id: menuId, onMouseEnter: cancelClose, onMouseLeave: () => {
-                    if (!pinnedOpen.current)
-                        scheduleClose();
-                }, ref: menuRef, role: "group", style: { top: position.top, left: position.left }, children: statuses.map((status) => (_jsx("button", { "aria-current": status === value ? "true" : undefined, className: "status-option", disabled: busy, onClick: () => {
-                        pinnedOpen.current = false;
-                        cancelClose();
-                        onChange(status);
-                        setOpen(false);
-                        triggerRef.current?.focus();
-                    }, type: "button", children: status }, status))) }), document.body) : null] }));
+                    onChange(status);
+                    setOpen(false);
+                    triggerRef.current?.focus();
+                }, type: "button", children: status
+            }, status)))
+        }), document.body) : null]
+    }));
 }
 function ApplicationCell({ row, header, statuses, busy, onStatusChange, onCopyResumePath, }) {
     const value = row.values[header];
@@ -225,9 +227,7 @@ function ApplicationCell({ row, header, statuses, busy, onStatusChange, onCopyRe
 }
 function ApplicationTable({ data, sort, direction, busyId, columnWidths, onColumnResize, onSort, onStatusChange, onCopyResumePath, }) {
     const tableWidth = Math.max(1450, 48 + data.headers.reduce((total, header) => total + (columnWidths[header] ?? defaultColumnWidth(header)), 0));
-    const statuses = Array.from(new Map(
-        [...DEFAULT_STATUS_OPTIONS, ...data.statuses].map((status) => [status.toLowerCase(), status]),
-    ).values());
+    const statuses = data.statuses.filter((status) => status.toLowerCase() !== "all");
     return (
         <div className="all-data-table-wrap">
             <table className="feed-table all-data-table" style={{ width: tableWidth }}>
@@ -311,6 +311,7 @@ export function ApplicationsPage() {
     const [notice, setNotice] = useState("");
     const [busyId, setBusyId] = useState(null);
     const [reload, setReload] = useState(0);
+    const [excelUpdateAvailable, setExcelUpdateAvailable] = useState(false);
     useEffect(() => {
         const queryFilter = searchParams.get("filter") ?? "ALL";
         const querySearch = searchParams.get("search") ?? "";
@@ -320,6 +321,12 @@ export function ApplicationsPage() {
     useEffect(() => {
         window.localStorage.setItem(COLUMN_WIDTHS_STORAGE_KEY, JSON.stringify(columnWidths));
     }, [columnWidths]);
+    useEffect(() => {
+        if (!notice)
+            return;
+        const timer = window.setTimeout(() => setNotice(""), 5000);
+        return () => window.clearTimeout(timer);
+    }, [notice]);
     useEffect(() => {
         const timer = window.setTimeout(() => {
             setSearch(searchInput.trim());
@@ -331,19 +338,40 @@ export function ApplicationsPage() {
         let active = true;
         getAllApplications(reload > 0)
             .then((result) => {
-            if (active) {
-                setData(result);
-                setError("");
-            }
-        })
+                if (active) {
+                    setData(result);
+                    setError("");
+                }
+            })
             .catch((reason) => {
-            if (active)
-                setError(reason instanceof Error ? reason.message : "Could not load applications.");
-        });
+                if (active)
+                    setError(reason instanceof Error ? reason.message : "Could not load applications.");
+            });
         return () => {
             active = false;
         };
     }, [reload]);
+    useEffect(() => {
+        if (!data || busyId) return;
+        let active = true;
+        const checkInterval = window.setInterval(() => {
+            getApplicationsVersion()
+                .then((latest) => {
+                    if (!active) return;
+                    if (latest.version !== data.version) {
+                        setExcelUpdateAvailable(true);
+                        setNotice("New data was found in Excel. Click Refresh to load it.");
+                    }
+                })
+                .catch(() => {
+                    // The next polling attempt will retry without disrupting the page.
+                });
+        }, 10000);
+        return () => {
+            active = false;
+            window.clearInterval(checkInterval);
+        };
+    }, [data, busyId]);
     const viewData = useMemo(() => {
         if (!data) return null;
         let rows = [...data.rows];
@@ -354,26 +382,7 @@ export function ApplicationsPage() {
         }
         const statusHeader = data.headers.find((header) => isStatusHeader(header));
         if (filter !== "ALL" && statusHeader) {
-            const wanted = filter.toLowerCase();
-            if (wanted === "pending") {
-                const pending = new Set(["apply manually", "draft-saved", "draft-local", "pending"]);
-                rows = rows.filter((row) => pending.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
-            }
-            else if (wanted === "excluded") {
-                const excluded = new Set(["excluded", "low-fit", "low match", "low-match"]);
-                rows = rows.filter((row) => excluded.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
-            }
-            else if (wanted === "error") {
-                const errors = new Set(["error", "stuck", "login error", "invalid url"]);
-                rows = rows.filter((row) => errors.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
-            }
-            else if (wanted === "other") {
-                const known = new Set(["applied", "apply manually", "draft-saved", "draft-local", "pending", "error", "stuck", "login error", "invalid url", "excluded", "low-fit", "low match", "low-match"]);
-                rows = rows.filter((row) => !known.has(String(row.values[statusHeader] ?? "").trim().toLowerCase()));
-            }
-            else {
-                rows = rows.filter((row) => String(row.values[statusHeader] ?? "").trim().toLowerCase() === wanted);
-            }
+            rows = rows.filter((row) => statusMatchesFilter(row.values[statusHeader], filter));
         }
         const header = data.headers.find((item) => item.toLowerCase() === sort.toLowerCase());
         if (header) {
@@ -462,14 +471,84 @@ export function ApplicationsPage() {
         }
     };
     if (!data && error) {
-        return _jsx(ErrorState, { message: error, onRetry: () => {
-            invalidateApplicationCaches();
-            setReload((value) => value + 1);
-        } });
+        return _jsx(ErrorState, {
+            message: error, onRetry: () => {
+                invalidateApplicationCaches();
+                setReload((value) => value + 1);
+            }
+        });
     }
     if (!data)
         return _jsx(LoadingState, { label: "Reading applications.xlsm\u2026" });
     const statusHeader = data.headers.find((header) => isStatusHeader(header));
+
+    const deleteNAResumeColumn = async () => {
+        if (!data) return;
+
+        setBusyId("delete-na-resume");
+        setNotice("Deleting N/A Resume column from applications.xlsm...");
+        setError("");
+
+        try {
+            const response = await fetch("/api/delete-na-resume-column", {
+                method: "POST",
+            });
+
+            if (!response.ok) {
+                const errorBody = await response.json().catch(() => null);
+                throw new Error(
+                    errorBody?.message || errorBody?.error || `Request failed (${response.status})`
+                );
+            }
+
+            const result = await response.json().catch(() => null);
+            const deleted = Number(result?.deleted);
+
+            setNotice(
+                deleted > 0
+                    ? `Deleted ${deleted} N/A Resume row${deleted === 1 ? "" : "s"} from applications.xlsm.`
+                    : "No N/A Resume rows were found."
+            );
+
+        } catch (reason) {
+            setNotice("");
+            setError(
+                reason instanceof Error
+                    ? reason.message
+                    : "Could not delete the N/A Resume column."
+            );
+        } finally {
+            invalidateApplicationCaches();
+            setReload((value) => value + 1);
+            setBusyId(null);
+        }
+    };
+
+    const refreshApplications = async () => {
+        setBusyId("refresh-applications");
+        setExcelUpdateAvailable(false);
+        setNotice("Refreshing applications from Excel...");
+        setError("");
+
+        try {
+            invalidateApplicationCaches();
+            const result = await getAllApplications(true);
+            setData(result);
+            setNotice(
+                "Applications refreshed. If new Excel data is not shown, hard refresh your browser with Ctrl+Shift+R."
+            );
+        } catch (reason) {
+            setNotice("");
+            setError(
+                reason instanceof Error
+                    ? reason.message
+                    : "Could not refresh applications from Excel."
+            );
+        } finally {
+            setBusyId(null);
+        }
+    };
+
     return (
         <main className="applications-main">
             <PageHeading
@@ -483,26 +562,32 @@ export function ApplicationsPage() {
                     <div className="table-toolbar-heading">
                         <div className="live-indicator">
                             <span className="live-dot" />
-                            SOURCE: DATA/APPLICATIONS.XLSM
-                        </div>
+                            🗃️ SOURCE: 🗄️data/applications.xlsm
+
+
+                        </div>   <button
+                            className="button button-secondary"
+                            disabled={busyId === "delete-na-resume"}
+                            onClick={deleteNAResumeColumn}
+                        >
+                            {busyId === "delete-na-resume" ? "Deleting..." : "♻️ Delete All N/A Resume Rows"}
+                        </button>
                         <div className="applications-toolbar-meta">
                             <span className="row-count">{rowCountLabel}</span>
                             <button
                                 aria-label="Refresh applications"
                                 className="button button-secondary"
-                                onClick={() => {
-                                    invalidateApplicationCaches();
-                                    setReload((value) => value + 1);
-                                }}
+                                disabled={busyId === "refresh-applications"}
+                                onClick={refreshApplications}
                                 title="Refresh applications from the backend"
                                 type="button"
                             >
-                                ↻ Refresh
+                                {busyId === "refresh-applications" ? "↻ Refreshing..." : "↻ Refresh"}
                             </button>
                         </div>
                     </div>
                     <div className="filter-pills" role="group" aria-label="Filter applications by status">
-                        {FILTERS.map((item) => (
+                        {["ALL", ...data.statuses.filter((item) => item.toLowerCase() !== "all")].map((item) => (
                             <button
                                 key={item}
                                 className={`filter-btn${filter.toLowerCase() === item.toLowerCase() ? " active" : ""}`}
@@ -514,8 +599,23 @@ export function ApplicationsPage() {
                         ))}
                     </div>
                 </div>
-                {notice ? <div className="success-banner" role="status">{notice}</div> : null}
-                {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+                {notice ? (
+                    <div className="success-banner" role="status">
+                        <span>{notice}</span>
+                        {excelUpdateAvailable ? (
+                            <button
+                                className="button button-secondary"
+                                disabled={busyId === "refresh-applications"}
+                                onClick={refreshApplications}
+                                type="button"
+                            >
+                                {busyId === "refresh-applications" ? "↻ Refreshing..." : "↻ Refresh"}
+                            </button>
+
+                        ) : null}
+                    </div>
+                ) : null}
+                {error ? <div className="inline-error" role="alert">{error}</div> : null}
                 {!statusHeader ? (
                     <div className="inline-warning" role="status">
                         This workbook is missing a Status column; status editing is unavailable.

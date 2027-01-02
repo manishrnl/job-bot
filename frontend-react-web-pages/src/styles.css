@@ -689,6 +689,31 @@ a {
   font-size: 0.68rem;
   white-space: nowrap;
 }
+.excel-update-popup {
+  position: fixed;
+  right: 24px;
+  bottom: 24px;
+  z-index: 1200;
+  width: min(430px, calc(100vw - 48px));
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px 16px;
+  border: 1px solid rgba(59, 130, 246, 0.5);
+  border-radius: 12px;
+  background: var(--bg-card-solid);
+  box-shadow: 0 18px 45px rgba(15, 23, 42, 0.28);
+  color: var(--text-primary);
+}
+.excel-update-popup > div:first-child {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+.excel-update-popup strong { font-size: 0.85rem; }
+.excel-update-popup span { color: var(--text-muted); font-size: 0.72rem; line-height: 1.45; }
+.excel-update-actions { display: flex; gap: 8px; flex-shrink: 0; }
 
 .kpi-grid-4 {
   display: grid;
@@ -1533,6 +1558,222 @@ a.kpi-card {
 .row-number {
   position: sticky;
   left: 0;
+}
+
+.row-actions-heading,
+.row-actions {
+  width: 48px;
+  min-width: 48px;
+  text-align: center !important;
+}
+
+.row-actions-heading {
+  position: sticky;
+  left: 48px;
+  z-index: 3 !important;
+}
+
+.row-actions {
+  position: sticky;
+  left: 48px;
+  background: var(--panel);
+  z-index: 2;
+}
+
+.delete-row-button {
+  width: 34px;
+  height: 34px;
+  border: 1px solid #f87171;
+  border-radius: 8px;
+  background: #7f1d1d;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+
+.delete-row-button:hover:not(:disabled) {
+  background: #991b1b;
+  border-color: #fecaca;
+}
+
+.delete-row-button:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.delete-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 12000;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: rgba(15, 23, 42, 0.72);
+  backdrop-filter: blur(8px);
+}
+
+.delete-modal-card {
+  position: relative;
+  width: min(760px, calc(100vw - 40px));
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 18px;
+  padding: 28px;
+  border: 1px solid #60a5fa;
+  border-radius: 16px;
+  background: linear-gradient(145deg, #172033, #111827);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.55);
+  color: var(--text, #f8fafc);
+}
+
+.delete-modal-icon {
+  width: 56px;
+  height: 56px;
+  display: grid;
+  place-items: center;
+  border: 1px solid #93c5fd;
+  border-radius: 14px;
+  background: #1d4ed8;
+  color: #ffffff;
+  font-size: 26px;
+  font-weight: 900;
+}
+
+.delete-modal-close {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid #475569;
+  border-radius: 50%;
+  background: #1e293b;
+  color: #cbd5e1;
+  cursor: pointer;
+  font-size: 22px;
+  line-height: 28px;
+}
+
+.delete-modal-close:hover:not(:disabled) {
+  border-color: #93c5fd;
+  color: #ffffff;
+}
+
+.delete-modal-content {
+  min-width: 0;
+  padding-right: 28px;
+}
+
+.delete-modal-eyebrow {
+  display: block;
+  margin-bottom: 4px;
+  color: #93c5fd;
+  font-size: 0.68rem;
+  font-weight: 800;
+  letter-spacing: 0.12em;
+}
+
+.delete-modal-card h2 {
+  margin: 0 0 8px;
+  font-size: 1.55rem;
+}
+
+.delete-modal-card p {
+  margin: 0;
+  color: var(--text-muted, #cbd5e1);
+  line-height: 1.55;
+}
+
+.delete-modal-card code {
+  color: #ffffff;
+}
+
+.delete-job-summary {
+  display: grid;
+  gap: 10px;
+  margin: 14px 0;
+}
+
+.delete-job-summary > div {
+  display: grid;
+  grid-template-columns: 118px minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid #334155;
+  border-radius: 10px;
+  background: rgba(15, 23, 42, 0.72);
+}
+
+.delete-job-summary span {
+  color: #93c5fd;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.delete-job-summary strong,
+.delete-job-summary a {
+  min-width: 0;
+  color: #f8fafc;
+  overflow-wrap: anywhere;
+  text-decoration: none;
+}
+
+.delete-job-summary a:hover {
+  color: #60a5fa;
+  text-decoration: underline;
+}
+
+.delete-job-description {
+  grid-template-columns: 118px minmax(0, 1fr) !important;
+}
+
+.delete-job-description p {
+  max-height: 220px;
+  overflow-y: auto;
+  margin: 0;
+  color: #e2e8f0;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.delete-modal-warning {
+  margin: 12px 0 0 !important;
+  color: #fecaca !important;
+}
+
+.delete-modal-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 6px;
+}
+
+.delete-modal-confirm {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 1px solid #fecaca;
+  border-radius: 8px;
+  background: #b91c1c;
+  color: #ffffff;
+  cursor: pointer;
+  font-weight: 750;
+}
+
+.delete-modal-confirm:hover:not(:disabled) {
+  background: #991b1b;
+}
+
+.delete-modal-confirm:disabled,
+.delete-modal-actions .button:disabled {
+  cursor: wait;
+  opacity: 0.55;
   z-index: 1;
   background: var(--bg-elevated);
 }
@@ -1690,20 +1931,31 @@ a.kpi-card {
 }
 
 .success-banner,
-.inline-warning {
+.inline-warning,
+.inline-error {
   margin: 0 0 12px;
   padding: 10px 12px;
-  border: 1px solid rgba(16, 185, 129, 0.3);
   border-radius: 8px;
-  background: rgba(16, 185, 129, 0.1);
-  color: #34d399;
   font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.success-banner {
+  border: 1px solid #4ade80;
+  background: #14532d;
+  color: #ffffff;
 }
 
 .inline-warning {
-  border-color: rgba(245, 158, 11, 0.3);
-  background: rgba(245, 158, 11, 0.1);
-  color: #fbbf24;
+  border: 1px solid #facc15;
+  background: #78350f;
+  color: #ffffff;
+}
+
+.inline-error {
+  border: 1px solid #f87171;
+  background: #7f1d1d;
+  color: #ffffff;
 }
 
 .empty-table {
@@ -1784,6 +2036,17 @@ a.kpi-card {
 }
 
 @media (max-width: 760px) {
+  .excel-update-popup {
+    right: 12px;
+    bottom: 12px;
+    width: calc(100vw - 24px);
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .excel-update-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
   .terminal-task-log {
     height: calc(100vh - 390px);
     min-height: 330px;
@@ -2040,7 +2303,9 @@ body {
 .jobbot-form-row label { display: flex; flex-direction: column; gap: 6px; color: var(--text-secondary); font-size: 0.7rem; font-weight: 700; }
 .auth-form input,
 .jobbot-form input,
-.jobbot-form select { width: 100%; min-height: 39px; padding: 9px 10px; border: 1px solid var(--border-card); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); font-size: 0.73rem; }
+.jobbot-form select,
+.jobbot-form textarea { width: 100%; min-height: 39px; padding: 9px 10px; border: 1px solid var(--border-card); border-radius: 8px; background: var(--input-bg); color: var(--text-primary); font-size: 0.73rem; }
+.jobbot-form textarea { resize: vertical; line-height: 1.55; }
 .password-input-wrap { position: relative; display: block; }
 .password-input-wrap input { padding-right: 55px; }
 .password-visibility-toggle { position: absolute; top: 50%; right: 8px; display: grid; width: 28px; height: 28px; place-items: center; transform: translateY(-50%); padding: 4px; border: 0; border-radius: 5px; background: transparent; color: var(--text-muted); cursor: pointer; }
@@ -2091,6 +2356,7 @@ body {
 .settings-card-heading p { margin: 4px 0 0; color: var(--text-muted); font-size: 0.65rem; line-height: 1.45; }
 .jobbot-form { display: flex; flex-direction: column; gap: 13px; }
 .jobbot-form-row { display: grid; grid-template-columns: minmax(0, 1fr) 120px; gap: 10px; }
+.jobbot-job-details-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .jobbot-form select { appearance: auto; }
 .jobbot-safety-box { padding: 11px; border: 1px solid rgba(59, 130, 246, 0.18); border-radius: 9px; background: rgba(59, 130, 246, 0.055); }
 .jobbot-google-note { display: block; margin-top: 10px; color: var(--text-muted); font-size: 0.65rem; line-height: 1.45; }
@@ -2718,3 +2984,49 @@ body {
   }
 }
 
+.jobbot-csv-format {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.jobbot-csv-format > strong {
+  color: var(--text-primary);
+  font-size: 0.67rem;
+}
+
+.jobbot-csv-format small {
+  color: var(--text-muted);
+  font-size: 0.61rem;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.jobbot-csv-format code {
+  font-family: "Consolas", "Courier New", monospace;
+}
+
+.jobbot-csv-format small code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(37, 99, 235, 0.08);
+  color: #1d4ed8;
+  font-size: 0.9rem;
+  font-weight: 700;
+}
+
+.jobbot-csv-header {
+  display: block;
+  overflow-x: auto;
+  padding: 9px 10px;
+  border: 1px solid rgba(22, 163, 74, 0.18);
+  border-radius: 7px;
+  background: rgba(22, 163, 74, 0.065);
+  color: #15803d;
+  font-size: 1rem;
+  font-weight: 900;
+  line-height: 1.55;
+  white-space: nowrap;
+  scrollbar-width: thin;
+}

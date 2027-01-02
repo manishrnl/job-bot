@@ -39,7 +39,7 @@ export function HomePage() {
             <Link className="button button-secondary" to="/jobbot">
               🤖 Run a workflow
             </Link>
-            <Link className="button button-secondary" to="/applications">
+            <Link className="button button-secondary" to="/excel-applications">
               🗂️ Browse applications
             </Link>
           </div>
@@ -109,7 +109,7 @@ export function HomePage() {
             Browse every record, open job and resume links, and update statuses from the
             Applications page.
           </p>
-          <Link className="home-inline-link" to="/applications">
+          <Link className="home-inline-link" to="/excel-applications">
             Explore your applications <span aria-hidden="true">→</span>
           </Link>
         </article>

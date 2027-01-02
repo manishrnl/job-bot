@@ -121,7 +121,7 @@ export function SettingsPage({ username, profilePicture, onAuthChange }) {
           <span className="settings-icon">◉</span>
           <div><h2>JobBot account</h2><p>Credentials stored in the configured PostgreSQL database</p></div>
         </div>
-        {accountError ? <div className="inline-warning" role="alert">{accountError}</div> : null}
+        {accountError ? <div className="inline-error" role="alert">{accountError}</div> : null}
         {accountMessage ? <div className="success-banner" role="status">{accountMessage}</div> : null}
         <dl className="settings-detail-list">
           <div><dt>Signed in as</dt><dd>{username}</dd></div>
@@ -216,7 +216,7 @@ export function SettingsPage({ username, profilePicture, onAuthChange }) {
           <div><dt>JobBot commands</dt><dd>Curated Python workflows only</dd></div>
           <div><dt>Frontend and backend</dt><dd>Local computer · PostgreSQL configured separately</dd></div>
         </dl>
-        {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+        {error ? <div className="inline-error" role="alert">{error}</div> : null}
         {stopped ? (
           <div className="success-banner" role="status">
             Shutdown requested. Restart the workspace with Start JobBot.cmd.

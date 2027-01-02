@@ -4,7 +4,7 @@ import { PasswordField } from "../components/PasswordField";
 
 const PASSWORD_PATTERN = "[A-Za-z0-9@#$%!&*]+";
 const USERNAME_PATTERN =
-  "(?:[A-Za-z0-9._-]{3,32}|[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,})";
+  "(?:[A-Za-z0-9._\\-]{3,32}|[A-Za-z0-9._%+\\-]+@[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,})";
 
 export function AuthPage({ setupRequired, onAuthenticated }) {
   const [username, setUsername] = useState("");
@@ -110,7 +110,7 @@ export function AuthPage({ setupRequired, onAuthenticated }) {
               ) : null}
             </>
           )}
-          {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+          {error ? <div className="inline-error" role="alert">{error}</div> : null}
           {isForgot && confirmation === "RESET" ? (
             <div className="inline-warning" role="alert">
               This removes the local account and lets you create a new password. This cannot be undone.

@@ -49,6 +49,17 @@ class JobCommandBuilderTest {
   }
 
   @Test
+  void csvBatchRunsTheDedicatedBatchCommand() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.PREPARE_CSV_BATCH, "", "", "", null, "", true, false));
+
+    assertTrue(command.contains("batch-csv"));
+    assertTrue(command.contains("--csv"));
+    assertTrue(command.stream().anyMatch(argument ->
+        argument.replace("\\", "/").endsWith("data/Jobs.csv")));
+  }
+
+  @Test
   void buildResumeWithoutRoleUsesSavedSettings() {
     List<String> command = builder.build(new JobTaskRequest(
         JobAction.BUILD_RESUME, "", "", "", null, "", true, false));
@@ -63,7 +74,7 @@ class JobCommandBuilderTest {
         JobAction.BUILD_RESUME, "Software Engineer", "https://wellfound.com/jobs/123",
         "", null, "", true, false));
 
-    assertTrue(command.containsAll(List.of("--role", "Software Engineer", "--url",
+    assertTrue(command.containsAll(List.of("prepare", "--url",
         "https://wellfound.com/jobs/123")));
   }
 
@@ -72,7 +83,19 @@ class JobCommandBuilderTest {
     List<String> command = builder.build(new JobTaskRequest(
         JobAction.BUILD_RESUME, "", "https://wellfound.com/jobs/123", "", null, "", true, false));
 
-    assertEquals("jb build --url \"https://wellfound.com/jobs/123\"", builder.display(command));
+    assertEquals("jb prepare --url \"https://wellfound.com/jobs/123\"", builder.display(command));
+  }
+
+  @Test
+  void buildResumePassesManualJobDetailsToPrepare() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "", "https://naukri.com/job/123", "",
+        null, "", true, false,
+        "Associate Software Engineer", "Example Co", "Build Java APIs and React applications."));
+
+    assertTrue(command.containsAll(List.of("prepare", "--url", "https://naukri.com/job/123")));
+    assertTrue(command.containsAll(List.of("--title", "Associate Software Engineer",
+        "--company", "Example Co", "--jd-text", "Build Java APIs and React applications.")));
   }
 
   @Test

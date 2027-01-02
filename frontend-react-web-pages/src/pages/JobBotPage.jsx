@@ -21,8 +21,13 @@ const ACTIONS = [
   },
   {
     id: "BUILD_RESUME",
-    label: "Build a targeted resume from a job URL",
-    description: "Read a job posting and tailor a resume to that role.",
+    label: "Build resume + cover letter from a job URL",
+    description: "Read a job posting and tailor a resume and cover letter to that role.",
+  },
+  {
+    id: "PREPARE_CSV_BATCH",
+    label: "Prepare resume + cover letter from CSV file (batch)",
+    description: "Read data/Jobs.csv one row at a time and prepare documents for every valid job link.",
   },
   {
     id: "LINKEDIN_LOGIN",
@@ -35,6 +40,9 @@ const EMPTY_REQUEST = {
   action: "LINKEDIN_SEARCH",
   keywords: "",
   url: "",
+  title: "",
+  company: "",
+  description: "",
   location: "",
   limit: null,
   posted: "",
@@ -178,17 +186,61 @@ export function JobBotPage() {
                   type="url"
                   value={form.url}
                 />
-                <small>When provided, JobBot reads the posting and builds a targeted resume.</small>
+                <small>JobBot reads the posting, and the manual fields below override missing page details.</small>
               </label>
+              <div className="jobbot-form-row jobbot-job-details-row">
+                <label>
+                  <span>Job title <span className="optional-label">Optional</span></span>
+                  <input
+                    maxLength={300}
+                    onChange={(event) => updateForm("title", event.target.value)}
+                    placeholder="Associate Software Engineer"
+                    value={form.title}
+                  />
+                </label>
+                <label>
+                  <span>Company <span className="optional-label">Optional</span></span>
+                  <input
+                    maxLength={300}
+                    onChange={(event) => updateForm("company", event.target.value)}
+                    placeholder="Company name"
+                    value={form.company}
+                  />
+                </label>
+              </div>
+              {form.url ? (
+                <label>
+                  <span>Target role <span className="optional-label">Optional</span></span>
+                  <input
+                    maxLength={300}
+                    onChange={(event) => updateForm("keywords", event.target.value)}
+                    placeholder="Leave blank to use the job title"
+                    value={form.keywords}
+                  />
+                  <small>For URL preparation, job title is used when the target role is blank.</small>
+                </label>
+              ) : (
+                <label>
+                  <span>Target role <span className="optional-label">Optional</span></span>
+                  <input
+                    maxLength={300}
+                    onChange={(event) => updateForm("keywords", event.target.value)}
+                    placeholder="Use the saved resume role"
+                    value={form.keywords}
+                  />
+                  <small>Leave blank to use the saved target role.</small>
+                </label>
+              )}
               <label>
-                <span>Target role <span className="optional-label">Optional</span></span>
-                <input
-                  maxLength={300}
-                  onChange={(event) => updateForm("keywords", event.target.value)}
-                  placeholder="Use the job title or saved resume role"
-                  value={form.keywords}
+                <span>Job description <span className="optional-label">Optional</span></span>
+                <textarea
+                  maxLength={50000}
+                  onChange={(event) => updateForm("description", event.target.value)}
+                  placeholder="Paste the job description here. This can replace the text if the URL is a listing page or is blocked."
+                  rows={10}
+                  value={form.description}
                 />
-                <small>Leave blank to use the job title from the URL or saved resume role.</small>
+                <small>When supplied, this description is used directly; you do not need to edit jd.txt.</small>
               </label>
             </>
           ) : null}
@@ -297,7 +349,20 @@ export function JobBotPage() {
             </div>
           ) : null}
 
-          {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+          {form.action === "PREPARE_CSV_BATCH" ? (
+            <div className="jobbot-csv-format">
+              <strong>Does the file exist?</strong>
+              <small>
+                Make sure <code>Jobs.csv</code> exists at <code>jobbot/data/Jobs.csv</code>
+                and contains the following header format:
+              </small>
+              <code className="jobbot-csv-header">
+                Link,Role,Region,Company,Mode,Experience,Skills,Missing,Salary,Posted,Deadline,Source,Location,Status,Applied Date
+              </code>
+            </div>
+          ) : null}
+
+          {error ? <div className="inline-error" role="alert">{error}</div> : null}
           <button
             className="button button-primary jobbot-run-button"
             disabled={submitting || !!activeTask || googleKeywordIsUrl}

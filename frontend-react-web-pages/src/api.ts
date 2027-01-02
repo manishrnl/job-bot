@@ -9,6 +9,7 @@ import type {
 
 const DASHBOARD_CACHE_KEY = "jobbot-dashboard-cache";
 const APPLICATIONS_CACHE_KEY = "jobbot-applications-cache";
+const CSV_APPLICATIONS_CACHE_KEY = "jobbot-csv-applications-cache";
 
 function readCache<T>(key: string): T | null {
   try {
@@ -29,6 +30,34 @@ function writeCache<T>(key: string, value: T): void {
 
 let dashboardMemoryCache: DashboardData | null = null;
 let applicationsMemoryCache: ApplicationsData | null = null;
+let csvApplicationsMemoryCache: ApplicationsData | null = null;
+
+function normalizeDashboard(result: DashboardData): DashboardData {
+  const summary = result?.summary;
+  return {
+    ...result,
+    summary: {
+      total: summary?.total ?? 0,
+      appliedToday: summary?.appliedToday ?? 0,
+      appliedThisWeek: summary?.appliedThisWeek ?? 0,
+      appliedThisMonth: summary?.appliedThisMonth ?? 0,
+      averageAts: summary?.averageAts ?? null,
+      applied: summary?.applied ?? 0,
+      pending: summary?.pending ?? 0,
+      applyManually: summary?.applyManually ?? 0,
+      errors: summary?.errors ?? 0,
+      excluded: summary?.excluded ?? 0,
+      activePipeline: summary?.activePipeline ?? 0,
+    },
+    dailyVelocity: Array.isArray(result?.dailyVelocity) ? result.dailyVelocity : [],
+    statusMix: Array.isArray(result?.statusMix) ? result.statusMix : [],
+    fitTiers: Array.isArray(result?.fitTiers) ? result.fitTiers : [],
+    recent: Array.isArray(result?.recent) ? result.recent : [],
+    statuses: Array.isArray(result?.statuses) ? result.statuses : ["All"],
+    lastUpdated: result?.lastUpdated ?? "",
+    version: result?.version ?? "",
+  };
+}
 
 async function requestJson<T>(url: string, init?: RequestInit): Promise<T> {
   const response = await fetch(url, {
@@ -58,14 +87,15 @@ export function getDashboard(forceRefresh = false): Promise<DashboardData> {
     if (dashboardMemoryCache) return Promise.resolve(dashboardMemoryCache);
     const cached = readCache<DashboardData>(DASHBOARD_CACHE_KEY);
     if (cached) {
-      dashboardMemoryCache = cached;
-      return Promise.resolve(cached);
+      dashboardMemoryCache = normalizeDashboard(cached);
+      writeCache(DASHBOARD_CACHE_KEY, dashboardMemoryCache);
+      return Promise.resolve(dashboardMemoryCache);
     }
   }
   return requestJson<DashboardData>("/api/dashboard").then((result) => {
-    dashboardMemoryCache = result;
-    writeCache(DASHBOARD_CACHE_KEY, result);
-    return result;
+    dashboardMemoryCache = normalizeDashboard(result);
+    writeCache(DASHBOARD_CACHE_KEY, dashboardMemoryCache);
+    return dashboardMemoryCache;
   });
 }
 
@@ -78,14 +108,18 @@ export function invalidateApplicationCaches(): void {
   }
 }
 
+export function invalidateDashboardCache(): void {
+  dashboardMemoryCache = null;
+  try {
+    window.sessionStorage.removeItem(DASHBOARD_CACHE_KEY);
+  } catch {
+    // Cache storage is optional.
+  }
+}
+
 export function getAllApplications(forceRefresh = false): Promise<ApplicationsData> {
   if (!forceRefresh) {
     if (applicationsMemoryCache) return Promise.resolve(applicationsMemoryCache);
-    const cached = readCache<ApplicationsData>(APPLICATIONS_CACHE_KEY);
-    if (cached) {
-      applicationsMemoryCache = cached;
-      return Promise.resolve(cached);
-    }
   }
   const query = new URLSearchParams({
     search: "",
@@ -99,6 +133,48 @@ export function getAllApplications(forceRefresh = false): Promise<ApplicationsDa
     applicationsMemoryCache = result;
     writeCache(APPLICATIONS_CACHE_KEY, result);
     return result;
+  });
+}
+
+export function invalidateCSVApplicationCache(): void {
+  csvApplicationsMemoryCache = null;
+  try {
+    window.sessionStorage.removeItem(CSV_APPLICATIONS_CACHE_KEY);
+  } catch {
+    // Cache storage is optional.
+  }
+}
+
+export function getCSVApplications(forceRefresh = false): Promise<ApplicationsData> {
+  if (!forceRefresh) {
+    if (csvApplicationsMemoryCache) return Promise.resolve(csvApplicationsMemoryCache);
+  }
+  const query = new URLSearchParams({
+    search: "",
+    filter: "ALL",
+    page: "1",
+    page_size: "10000",
+    sort: "",
+    direction: "asc",
+  });
+  return requestJson<ApplicationsData>(`/api/csv-applications?${query.toString()}`).then((result) => {
+    csvApplicationsMemoryCache = result;
+    writeCache(CSV_APPLICATIONS_CACHE_KEY, result);
+    return result;
+  });
+}
+
+export function getApplicationsVersion(): Promise<{ version: string }> {
+  return requestJson<{ version: string }>("/api/health");
+}
+
+export function deleteCSVRow(
+  id: string,
+  version: string,
+): Promise<{ ok: boolean; deleted: number; version: string }> {
+  return requestJson("/api/csv-applications/row/delete", {
+    method: "POST",
+    body: JSON.stringify({ id, version }),
   });
 }
 

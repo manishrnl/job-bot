@@ -1,4 +1,5 @@
 import json
+import csv
 import tempfile
 import threading
 import unittest
@@ -8,7 +9,7 @@ from urllib.request import Request, urlopen
 
 from openpyxl import Workbook, load_workbook
 
-from jobbot.dashboard_data import ApplicationWorkbook
+from jobbot.dashboard_data import ApplicationWorkbook, CSVApplicationData
 from jobbot.web import DashboardHTTPServer, DashboardRequestHandler
 
 
@@ -31,10 +32,22 @@ class TestDashboardHTTP(unittest.TestCase):
         workbook.close()
 
         service = ApplicationWorkbook(self.workbook_path)
+        csv_path = Path(self.temp.name) / "Jobs.csv"
+        with csv_path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+            writer = csv.writer(csv_file)
+            writer.writerow(["No", "Link", "Role", "Company", "Status"])
+            writer.writerow([
+                "1",
+                "https://example.com/jobs/101",
+                "Backend Engineer",
+                "Acme",
+                "Open",
+            ])
+        csv_service = CSVApplicationData(csv_path)
         handler = type(
             "TestDashboardRequestHandler",
             (DashboardRequestHandler,),
-            {"service": service},
+            {"service": service, "csv_service": csv_service},
         )
         self.server = DashboardHTTPServer(("127.0.0.1", 0), handler)
         self.addCleanup(self.server.server_close)
@@ -73,6 +86,19 @@ class TestDashboardHTTP(unittest.TestCase):
         self.assertEqual(workbook["Applications"]["B2"].value, "Applied")
         workbook.close()
 
+    def test_api_reads_jobs_csv(self):
+        with urlopen(f"{self.base_url}/api/csv-applications") as response:
+            applications = json.load(response)
+
+        self.assertEqual(applications["total"], 1)
+        self.assertEqual(applications["headers"][0], "Link")
+        self.assertEqual(applications["statuses"], ["Open"])
+        self.assertEqual(applications["rows"][0]["values"]["Role"], "Backend Engineer")
+        self.assertEqual(
+            applications["rows"][0]["links"]["Link"],
+            "https://example.com/jobs/101",
+        )
+
     def test_api_applications_keeps_rows_with_na_resume(self):
         workbook = load_workbook(self.workbook_path)
         worksheet = workbook["Applications"]
@@ -98,6 +124,64 @@ class TestDashboardHTTP(unittest.TestCase):
             if row["values"]["Resume PDF"] == "N/A"
         ]
         self.assertEqual(len(na_rows), 1)
+
+    def test_delete_csv_row_persist(self):
+        with urlopen(f"{self.base_url}/api/csv-applications") as response:
+            applications = json.load(response)
+        row = applications["rows"][0]
+
+        request = Request(
+            f"{self.base_url}/api/csv-applications/row/delete",
+            data=json.dumps({
+                "id": row["id"],
+                "version": applications["version"],
+            }).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "Origin": self.base_url,
+            },
+            method="POST",
+        )
+        with urlopen(request) as response:
+            result = json.load(response)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["deleted"], 1)
+        with urlopen(f"{self.base_url}/api/csv-applications") as response:
+            updated = json.load(response)
+        self.assertEqual(updated["total"], 0)
+
+    def test_delete_na_resume_rows_persist(self):
+        workbook = load_workbook(self.workbook_path)
+        worksheet = workbook["Applications"]
+        worksheet["E1"] = "Resume PDF"
+        worksheet["E2"] = "N/A"
+        worksheet.append([
+            "https://www.linkedin.com/jobs/view/303/",
+            "Applied",
+            "2026-01-04",
+            "Data Engineer",
+            "resumes/303.pdf",
+        ])
+        workbook.save(self.workbook_path)
+        workbook.close()
+
+        request = Request(
+            f"{self.base_url}/api/delete-na-resume-column",
+            data=b"",
+            headers={"Origin": self.base_url},
+            method="POST",
+        )
+        with urlopen(request) as response:
+            result = json.load(response)
+
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["deleted"], 1)
+        workbook = load_workbook(self.workbook_path, data_only=False)
+        worksheet = workbook["Applications"]
+        self.assertEqual(worksheet.max_row, 2)
+        self.assertEqual(worksheet["E2"].value, "resumes/303.pdf")
+        workbook.close()
 
     def test_status_update_rejects_non_local_origin(self):
         request = Request(

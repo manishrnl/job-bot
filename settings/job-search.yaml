@@ -14,41 +14,33 @@ search:
   location: ''
   google_jobs_provider: serpapi
   remote_only: false
-  posted_within: 1d
-  request_timeout_seconds: 15
+  posted_within: 7d
+  request_timeout_seconds: 25
   request_retries: 3
   experience_level: fresher
   min_required_experience_years: 0
-  max_required_experience_years: 1
+  max_required_experience_years: 2
   exclude_title_words:
   - senior
-  - lead
   - principal
   - staff
   - director
   - architect
-  - manager
   - head
   - vp
   fresher_exclude_title_words:
   - senior
-  - lead
   - principal
   - staff
   - director
   - architect
-  - manager
   - head
   - vp
   required_skills_any:
   - Java
   - React
   - Spring Boot
-  exclude_skills:
-  - Angular
-  - AngularJS
-  - C#
-  - .NET
+  exclude_skills: null
   exclude_companies:
-  - https://www.amazon.jobs/en/jobs/
-  - https://passport.amazon.jobs/
+  - https://bebee.com/in/jobs/
+  - https://1812.7s.ct.ws/job/

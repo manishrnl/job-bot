@@ -91,7 +91,7 @@ export function JobBotTerminalPage() {
       />
 
       <section className="interactive-card terminal-page-card">
-        {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+        {error ? <div className="inline-error" role="alert">{error}</div> : null}
         {task ? (
           <>
             <div className="active-task-meta terminal-task-meta">

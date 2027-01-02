@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime as dt
+import csv
 import hashlib
 import json
 import os
@@ -16,38 +17,23 @@ from openpyxl import load_workbook
 
 ROOT = Path(__file__).resolve().parents[1]
 WORKBOOK_PATH = ROOT / "data" / "applications.xlsm"
-PENDING_STATUSES = {"apply manually", "draft-saved", "draft-local", "pending"}
-ERROR_STATUSES = {"error", "stuck", "login error", "invalid url"}
-EXCLUDED_STATUSES = {"excluded", "low-fit", "low fit", "low-match", "low match"}
+PENDING_STATUSES = {"apply manually", "draft"}
+ERROR_STATUSES = {"error", "invalid url"}
+EXCLUDED_STATUSES = {"low-fit", "2+ years of exp."}
 STATUS_OPTIONS = (
     "All",
     "Applied",
-    "Interested",
-    "To Apply",
     "Apply Manually",
-    "Draft-Saved",
-    "Draft-Local",
-    "Pending",
-    "On Hold",
-    "Interview",
-    "Interviewing",
-    "Assessment",
-    "Offer",
-    "Rejected",
-    "Withdrawn",
+    "Asks For Money",
     "Closed",
-    "External",
-    "Requires VISA",
-    "Needs 2+ Years Of Experience",
-    "Excluded",
-    "Low-Fit",
-    "Low-Match",
-    "Stuck",
-    "Invalid URL",
+    "Draft",
     "Error",
+    "External",
+    "Invalid URL",
+    "Low-Fit",
+    "2+ Years Of Exp.",
     "Other",
-    "Dry-Run",
-    "Login Error",
+    "Requires VISA",
 )
 STATUS_COLORS = {
     "Applied": "#3b82f6",
@@ -208,6 +194,222 @@ def _duplicate_flags(records: list[dict[str, object]], headers: list[str]) -> No
         record["values"][duplicate_header] = "Duplicate" if duplicate else "Unique" if has_identity else ""
 
 
+class CSVApplicationData:
+    """Read-only, cached view of the searched-jobs CSV file."""
+
+    def __init__(self, path: Path = ROOT / "data" / "Jobs.csv"):
+        self.path = Path(path)
+        self._lock = threading.RLock()
+        self._cached_version: str | None = None
+        self._cached_snapshot: dict[str, object] | None = None
+
+    def _version(self) -> str:
+        try:
+            stat = self.path.stat()
+        except FileNotFoundError as exc:
+            raise DashboardWorkbookError(
+                f"Jobs CSV not found at {self.path}"
+            ) from exc
+        return f"{stat.st_mtime_ns}:{stat.st_size}"
+
+    def _read_snapshot(self, version: str) -> dict[str, object]:
+        with self.path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+            reader = csv.DictReader(csv_file)
+            if not reader.fieldnames:
+                raise DashboardWorkbookError("The jobs CSV has no header row.")
+
+            headers = [str(header).strip() for header in reader.fieldnames if header is not None]
+            headers = [
+                header for header in headers
+                if header and _normalize_header(header) not in {"no", "number", "sl"}
+            ]
+            if not headers:
+                raise DashboardWorkbookError("The jobs CSV has no header row.")
+
+            link_header = next(
+                (header for header in headers if _normalize_header(header) in {
+                    "link", "job link", "job url", "url"
+                }),
+                None,
+            )
+            status_header = next(
+                (header for header in headers if _normalize_header(header) in {
+                    "status", "application status"
+                }),
+                None,
+            )
+            records: list[dict[str, object]] = []
+            for csv_row, raw in enumerate(reader, start=2):
+                raw_values = {
+                    str(key).strip(): value
+                    for key, value in raw.items()
+                    if key is not None
+                }
+                values = {
+                    header: str(raw_values.get(header, "") or "").strip()
+                    for header in headers
+                }
+                if not any(values.values()):
+                    continue
+
+                links: dict[str, str] = {}
+                if link_header:
+                    href = _safe_http_url(values.get(link_header))
+                    if href:
+                        links[link_header] = href
+
+                identity = json.dumps(
+                    [csv_row, *(values.get(header) or "" for header in headers)],
+                    ensure_ascii=True,
+                    separators=(",", ":"),
+                )
+                digest = hashlib.sha256(identity.encode("utf-8")).hexdigest()[:20]
+                records.append({
+                    "id": f"csv:{csv_row}:{digest}",
+                    "excel_row": csv_row,
+                    "values": values,
+                    "links": links,
+                })
+
+        statuses = list(STATUS_OPTIONS)
+        updated = dt.datetime.fromtimestamp(
+            self.path.stat().st_mtime, tz=dt.timezone.utc
+        ).astimezone().isoformat(timespec="seconds")
+        return {
+            "version": version,
+            "lastUpdated": updated,
+            "headers": headers,
+            "statuses": statuses,
+            "statusHeader": status_header,
+            "rows": records,
+        }
+
+    def snapshot(self) -> dict[str, object]:
+        with self._lock:
+            for _ in range(2):
+                version = self._version()
+                if self._cached_version == version and self._cached_snapshot is not None:
+                    return self._cached_snapshot
+                snapshot = self._read_snapshot(version)
+                if self._version() == version:
+                    self._cached_version = version
+                    self._cached_snapshot = snapshot
+                    return snapshot
+            raise DashboardWorkbookError("The jobs CSV changed while it was being read. Refresh and retry.")
+
+    def delete_row(self, row_id: str, expected_version: str) -> dict[str, object]:
+        with self._lock:
+            current_version = self._version()
+            if current_version != expected_version:
+                raise WorkbookConflict("The CSV changed. Refresh the page before deleting this job.")
+
+            snapshot = self.snapshot()
+            target = next(
+                (row for row in snapshot["rows"] if row["id"] == row_id),
+                None,
+            )
+            if target is None:
+                raise WorkbookConflict("This job is no longer available. Refresh and retry.")
+
+            excel_row = int(target["excel_row"])
+            if excel_row < 2:
+                raise WorkbookConflict("This job is no longer available. Refresh and retry.")
+
+            temporary_path: Path | None = None
+            try:
+                with self.path.open("r", encoding="utf-8-sig", newline="") as source:
+                    records = list(csv.reader(source))
+                if excel_row > len(records):
+                    raise WorkbookConflict("This job is no longer available. Refresh and retry.")
+
+                with tempfile.NamedTemporaryFile(
+                    mode="w",
+                    encoding="utf-8-sig",
+                    newline="",
+                    prefix=".jobs-",
+                    suffix=".csv",
+                    dir=self.path.parent,
+                    delete=False,
+                ) as temporary:
+                    temporary_path = Path(temporary.name)
+                    writer = csv.writer(temporary, lineterminator="\n")
+                    writer.writerows(
+                        record for index, record in enumerate(records)
+                        if index != excel_row - 1
+                    )
+
+                os.replace(temporary_path, self.path)
+            except PermissionError as exc:
+                raise WorkbookBusy(
+                    "Could not save Jobs.csv. Close it in Excel or other applications, then retry."
+                ) from exc
+            finally:
+                if temporary_path is not None and temporary_path.exists():
+                    temporary_path.unlink()
+
+            self._cached_version = None
+            self._cached_snapshot = None
+            updated = self.snapshot()
+            return {"ok": True, "deleted": 1, "version": updated["version"]}
+
+    def list_applications(
+        self,
+        search: str = "",
+        status_filter: str = "ALL",
+        page: int = 1,
+        page_size: int = 50,
+        sort_by: str = "No",
+        sort_dir: str = "asc",
+    ) -> dict[str, object]:
+        snapshot = self.snapshot()
+        rows = list(snapshot["rows"])
+
+        query = search.strip().casefold()
+        if query:
+            rows = [
+                row for row in rows
+                if query in " ".join(str(value or "") for value in row["values"].values()).casefold()
+            ]
+
+        filter_value = status_filter.strip().casefold()
+        status_header = snapshot["statusHeader"]
+        if filter_value and filter_value != "all" and status_header:
+            rows = [
+                row for row in rows
+                if str(row["values"].get(status_header) or "").strip().casefold() == filter_value
+            ]
+
+        headers = snapshot["headers"]
+        sort_header = next(
+            (header for header in headers if header.casefold() == sort_by.casefold()),
+            None,
+        )
+        if sort_header:
+            rows.sort(
+                key=lambda row: (
+                    row["values"].get(sort_header) is None,
+                    str(row["values"].get(sort_header) or "").casefold(),
+                ),
+                reverse=sort_dir.lower() == "desc",
+            )
+
+        total = len(rows)
+        page_size = min(max(page_size, 1), 10000)
+        total_pages = (total + page_size - 1) // page_size if total else 0
+        page = min(max(page, 1), max(total_pages, 1))
+        start = (page - 1) * page_size
+        return {
+            "headers": headers,
+            "statuses": snapshot["statuses"],
+            "rows": rows[start:start + page_size],
+            "total": total,
+            "page": page,
+            "pageSize": page_size,
+            "totalPages": total_pages,
+            "version": snapshot["version"],
+        }
+
+
 class ApplicationWorkbook:
     """Cached view and guarded status updates for the fixed applications workbook."""
 
@@ -280,21 +482,7 @@ class ApplicationWorkbook:
             _duplicate_flags(records, headers)
             for record in records:
                 record.pop("_raw", None)
-            workbook_statuses = sorted(
-                {
-                    str(record["values"].get(headers[_field_index(headers, {"status", "application status"})], "")).strip()
-                    for record in records
-                    if _field_index(headers, {"status", "application status"}) is not None
-                    and str(record["values"].get(headers[_field_index(headers, {"status", "application status"})], "")).strip()
-                },
-                key=str.casefold,
-            )
             statuses = list(STATUS_OPTIONS)
-            known_statuses = {status.casefold() for status in statuses}
-            for status in workbook_statuses:
-                if status.casefold() not in known_statuses:
-                    statuses.append(status)
-                    known_statuses.add(status.casefold())
             status_col = _field_index(headers, {"status", "application status"})
 
             updated = dt.datetime.fromtimestamp(
@@ -533,6 +721,7 @@ class ApplicationWorkbook:
             "recent": [row for row, _ in parsed_rows[:8]],
             "lastUpdated": snapshot["lastUpdated"],
             "version": snapshot["version"],
+            "statuses": list(STATUS_OPTIONS),
         }
 
     def update_status(self, row_id: str, status: str, expected_version: str) -> str:
@@ -594,6 +783,59 @@ class ApplicationWorkbook:
                 self._cached_version = None
                 self._cached_snapshot = None
                 return self.snapshot()["version"]
+            finally:
+                try:
+                    workbook.close()
+                finally:
+                    if temporary_path is not None and temporary_path.exists():
+                        temporary_path.unlink()
+
+    def delete_na_resume_rows(self) -> dict[str, object]:
+        with self._lock:
+            workbook = load_workbook(self.path, keep_vba=True, data_only=False, keep_links=True)
+            temporary_path: Path | None = None
+            try:
+                if "Applications" not in workbook.sheetnames:
+                    raise DashboardWorkbookError("The workbook has no Applications worksheet.")
+                worksheet = workbook["Applications"]
+                headers = [
+                    str(cell.value).strip() if cell.value is not None else ""
+                    for cell in worksheet[1]
+                ]
+                resume_index = _field_index(headers, {"resume pdf", "resume", "cv"})
+                if resume_index is None:
+                    raise DashboardWorkbookError(
+                        "The Applications worksheet has no Resume PDF column."
+                    )
+
+                deleted = 0
+                for excel_row in range(worksheet.max_row, 1, -1):
+                    value = worksheet.cell(excel_row, resume_index + 1).value
+                    if isinstance(value, str) and value.strip().casefold() == "n/a":
+                        worksheet.delete_rows(excel_row, 1)
+                        deleted += 1
+
+                if deleted == 0:
+                    return {"ok": True, "deleted": 0, "version": self._version()}
+
+                with tempfile.NamedTemporaryFile(
+                    prefix=".applications-",
+                    suffix=".xlsm",
+                    dir=self.path.parent,
+                    delete=False,
+                ) as temporary:
+                    temporary_path = Path(temporary.name)
+                workbook.save(temporary_path)
+                workbook.close()
+                try:
+                    os.replace(temporary_path, self.path)
+                except PermissionError as exc:
+                    raise WorkbookBusy(
+                        "Could not save applications.xlsm. Close it in Excel, then retry."
+                    ) from exc
+                self._cached_version = None
+                self._cached_snapshot = None
+                return {"ok": True, "deleted": deleted, "version": self.snapshot()["version"]}
             finally:
                 try:
                     workbook.close()

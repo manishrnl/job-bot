@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """jobbot: LinkedIn-profile -> tailored ATS resume -> auto apply. Run `./jb` for the menu or `./jb -h`."""
 import argparse
+import csv
 import json
+import os
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -142,24 +144,44 @@ def cmd_build(a):
         url = a.url.strip()
         if not _is_http_url(url):
             raise SystemExit("Job URL must be a valid http or https URL")
+        jd = getattr(a, "jd", "")
+        jd_text = getattr(a, "jd_text", "")
+        title = getattr(a, "title", "")
+        company = getattr(a, "company", "")
         try:
             details = jobpage.extract(url)
         except Exception as exc:
-            raise SystemExit(f"Could not read the job page: {exc}") from exc
-        role = a.role or details.get("title", "")
+            if not jd and not jd_text:
+                raise SystemExit(f"Could not read the job page: {exc}") from exc
+            details = {"url": url, "title": "", "company": "", "jd": ""}
+        if jd:
+            jd_path = Path(jd).expanduser()
+            if not jd_path.is_file():
+                raise SystemExit(f"Job description file not found: {jd_path}")
+            jd_text = jd_path.read_text(encoding="utf-8").strip()
+        if jd_text:
+            details["jd"] = jd_text
+        role = title or a.role or details.get("title", "") or p.get("headline", "") or CFG["resume"].get("target_role", "")
+        company = company or details.get("company", "")
+        if not details.get("jd", "").strip():
+            raise SystemExit("No job description was available from the URL or --jd input")
         with console.status("Writing a resume for the job..."):
-            resume, rep = tailor.tailor(p, details["jd"], role, details.get("company", ""))
-            pdf = render.save(resume, render.slug(details.get("company", "") or "job", role))
+            resume, rep = tailor.tailor(p, details["jd"], role, company)
+            pdf = render.save(resume, render.slug(company or "job", role))
+            letter = coverletter.write(p, details["jd"], role, company)
+            cover_pdf = render.save_cover_letter(letter, render.slug(company, role))
             pdf.with_suffix(".json").write_text(json.dumps({
                 "job": details,
                 "resume": resume,
                 "report": rep,
+                "cover_letter": letter,
+                "cover_letter_pdf": str(cover_pdf),
             }, indent=2, ensure_ascii=False), encoding="utf-8")
         job_url = details.get("url") or url
         tracker.record(
             "manual", details.get("company_job_id") or job_url, role,
-            details.get("company", ""), job_url, "apply_manually", rep["score"], pdf,
-            "Resume tailored from job URL; apply manually.",
+            company, job_url, "apply_manually", rep["score"], pdf,
+            f"Resume and cover letter tailored from job URL; apply manually. Cover letter PDF: {cover_pdf}",
         )
     else:
         with console.status("Writing your master resume..."):
@@ -269,6 +291,19 @@ def cmd_use_chrome(a):
 
 
 def cmd_apply(a):
+    apply_url = getattr(a, "url", "").strip()
+    if apply_url:
+        if getattr(a, "live", False):
+            raise SystemExit("The URL workflow is review-and-submit manually; it does not support --live.")
+        from types import SimpleNamespace
+        cmd_prepare(SimpleNamespace(
+            url=apply_url,
+            jd=getattr(a, "jd", ""),
+            jd_text="",
+            title=getattr(a, "title", ""),
+            company=getattr(a, "company", ""),
+        ))
+        return
     if a.live and a.platform == "google":
         raise SystemExit(
             "Google Jobs does not submit applications. Omit --live to prepare documents for manual applications."
@@ -385,7 +420,7 @@ def cmd_manual(a):
 
 def cmd_prepare(a):
     jd_path = Path(a.jd).expanduser() if a.jd else None
-    jd = ""
+    jd = getattr(a, "jd_text", "").strip()
     if jd_path:
         if not jd_path.is_file():
             raise SystemExit(f"Job description file not found: {jd_path}")
@@ -438,6 +473,202 @@ def cmd_prepare(a):
                    report["score"], resume_pdf, note)
     report_table(report, resume_pdf)
     console.print(f"\n[green]Status:[/] Apply Manually\nResume: {resume_pdf}\nCover letter: {cover_pdf}")
+
+
+def _update_jobs_csv(csv_path, delete_urls=None, status_urls=None):
+    """Delete prepared rows and mark failed rows in the source Jobs CSV."""
+    delete_urls = {str(url).strip() for url in (delete_urls or ()) if str(url).strip()}
+    status_urls = {
+        str(url).strip(): status
+        for url, status in (status_urls or {}).items()
+        if str(url).strip()
+    }
+    if not delete_urls and not status_urls:
+        return
+
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        fieldnames = [str(header).strip() for header in (reader.fieldnames or []) if header is not None]
+        if not fieldnames:
+            raise SystemExit(f"Jobs CSV has no header row: {csv_path}")
+
+        status_header = next((
+            header for header in fieldnames
+            if str(header).strip().lower() in {"status", "application status"}
+        ), None)
+        if status_header is None:
+            status_header = "Status"
+            fieldnames.append(status_header)
+
+        link_header = next((
+            header for header in fieldnames
+            if str(header).strip().lower() in {"link", "job link", "job url", "linkedin job", "url"}
+        ), None)
+        retained = []
+        for row in reader:
+            row_url = str(row.get(link_header, "") or "").strip() if link_header else ""
+            if row_url in delete_urls:
+                continue
+            if row_url in status_urls:
+                row[status_header] = status_urls[row_url]
+            retained.append(row)
+
+    temp_path = csv_path.with_name(csv_path.name + ".tmp")
+    with temp_path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+        writer = csv.DictWriter(csv_file, fieldnames=fieldnames, extrasaction="ignore")
+        writer.writeheader()
+        writer.writerows(retained)
+    os.replace(temp_path, csv_path)
+
+
+def cmd_batch_csv(a):
+    csv_path = Path(a.csv).expanduser()
+    if not csv_path.is_absolute():
+        csv_path = (Path(__file__).resolve().parent / csv_path).resolve()
+    if not csv_path.is_file():
+        data_dir = csv_path.parent
+        if data_dir.is_dir():
+            csv_path = next((
+                candidate for candidate in data_dir.iterdir()
+                if candidate.is_file() and candidate.suffix.lower() == ".csv"
+                and candidate.stem.casefold() in {"jobs", "job"}
+            ), csv_path)
+    if not csv_path.is_file():
+        raise SystemExit(f"Jobs CSV not found: {csv_path}")
+
+    profile_data = prof.load()
+    rows = []
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+        reader = csv.DictReader(csv_file)
+        if not reader.fieldnames:
+            raise SystemExit(f"Jobs CSV has no header row: {csv_path}")
+        for csv_row, row in enumerate(reader, start=2):
+            normalized = {
+                str(key or "").strip().lower(): str(value or "").strip()
+                for key, value in row.items()
+            }
+            link = next((
+                normalized.get(name, "")
+                for name in ("job link", "job url", "linkedin job", "url", "link")
+                if normalized.get(name, "")
+            ), "")
+            if not link:
+                continue
+            rows.append({
+                "csv_row": csv_row,
+                "url": link,
+                "title": next((
+                    normalized.get(name, "")
+                    for name in ("job title", "title", "position", "role")
+                    if normalized.get(name, "")
+                ), ""),
+                "company": next((
+                    normalized.get(name, "")
+                    for name in ("company", "employer")
+                    if normalized.get(name, "")
+                ), ""),
+            })
+
+    if not rows:
+        raise SystemExit("No rows with a job link were found in the CSV.")
+
+    from jobbot import jobpage
+    records = []
+    with tracker.batch_excel_updates():
+        for index, row in enumerate(rows, start=1):
+            url = row["url"]
+            console.print(f"[bold cyan]Job {index}/{len(rows)}:[/] {row['title'] or url}")
+            try:
+                details = jobpage.extract(url)
+                jd = details.get("jd", "")
+                title = row["title"] or details.get("title", "")
+                company = row["company"] or details.get("company", "")
+            except Exception as exc:
+                console.print(f"[yellow]Skipped:[/] Could not read job description: {exc}")
+                _update_jobs_csv(csv_path, status_urls={url: "Error"})
+                records.append({
+                    "row": index, "url": url, "title": row["title"], "company": row["company"],
+                    "status": "Error", "score": "", "resume": "", "cover_letter": "",
+                    "job_description": "", "error": str(exc),
+                })
+                continue
+            if not jd:
+                console.print("[yellow]Skipped:[/] Job page did not provide a description.")
+                _update_jobs_csv(csv_path, status_urls={url: "Error"})
+                records.append({
+                    "row": index, "url": url, "title": title, "company": company,
+                    "status": "Error", "score": "", "resume": "", "cover_letter": "",
+                    "job_description": "", "error": "No job description found",
+                })
+                continue
+
+            try:
+                resume, report = tailor.tailor(profile_data, jd, title, company)
+                title = title or resume.get("headline") or CFG["resume"].get("target_role", "")
+                letter = coverletter.write(profile_data, jd, title, company)
+                name_hint = render.slug(company, title)
+                resume_pdf = render.save(resume, name_hint)
+                cover_pdf = render.save_cover_letter(letter, name_hint)
+                resume_pdf.with_suffix(".json").write_text(json.dumps({
+                    "job": {"title": title, "company": company, "url": url,
+                            "description": jd, "jd_source": "Jobs.csv batch"},
+                    "resume": resume,
+                    "report": report,
+                    "cover_letter": letter,
+                    "cover_letter_pdf": str(cover_pdf),
+                }, indent=2, ensure_ascii=False), encoding="utf-8")
+                tracker.record(
+                    "csv_batch", url, title, company, url, "apply_manually",
+                    report["score"], resume_pdf,
+                    f"Cover letter PDF: {cover_pdf}",
+                )
+                _update_jobs_csv(csv_path, delete_urls={url})
+                records.append({
+                    "row": index, "url": url, "title": title, "company": company,
+                    "status": "Prepared", "score": report["score"],
+                    "resume": str(resume_pdf), "cover_letter": str(cover_pdf),
+                    "job_description": jd, "error": "",
+                })
+                console.print(f"[green]Prepared:[/] {resume_pdf.name} + {cover_pdf.name}")
+            except Exception as exc:
+                console.print(f"[yellow]Skipped:[/] Could not prepare documents: {exc}")
+                _update_jobs_csv(csv_path, status_urls={url: "Error"})
+                records.append({
+                    "row": index, "url": url, "title": title, "company": company,
+                    "status": "Error", "score": "", "resume": "", "cover_letter": "",
+                    "job_description": jd, "error": str(exc),
+                })
+
+    from openpyxl import Workbook
+    excel_path = OUT / "prepared_jobs.xlsx"
+    workbook = Workbook()
+    worksheet = workbook.active
+    worksheet.title = "Prepared Jobs"
+    headers = [
+        "Row", "Job Title", "Company", "Job Link", "Status", "ATS Score",
+        "Resume PDF", "Cover Letter PDF", "Job Description", "Error",
+    ]
+    worksheet.append(headers)
+    for record in records:
+        worksheet.append([
+            record["row"], record["title"], record["company"], record["url"],
+            record["status"], record["score"], record["resume"], record["cover_letter"],
+            record["job_description"], record["error"],
+        ])
+    for column, width in {
+        "A": 8, "B": 28, "C": 24, "D": 55, "E": 14, "F": 12,
+        "G": 55, "H": 55, "I": 80, "J": 40,
+    }.items():
+        worksheet.column_dimensions[column].width = width
+    worksheet.freeze_panes = "A2"
+    worksheet.auto_filter.ref = worksheet.dimensions
+    workbook.save(excel_path)
+
+    prepared = sum(record["status"] == "Prepared" for record in records)
+    console.print(
+        f"\n[bold green]Batch complete:[/] {prepared}/{len(rows)} job(s) prepared.\n"
+        f"Excel details: {excel_path}"
+    )
 
 
 def cmd_history(a):
@@ -555,6 +786,10 @@ def main(argv=None):
     s = sub.add_parser("build", help="build a master resume or tailor one from a job URL")
     s.add_argument("--role", default="")
     s.add_argument("--url", help="job posting URL; tailor a resume to its description")
+    s.add_argument("--jd", help="optional text file with the job description")
+    s.add_argument("--jd-text", help=argparse.SUPPRESS)
+    s.add_argument("--title", default="", help="job title (defaults to the extracted title)")
+    s.add_argument("--company", default="", help="company name (defaults to the extracted company)")
     s.set_defaults(fn=cmd_build)
 
     s = sub.add_parser("tailor", help="tailor resume to one job (JD file, stdin, or URL)")
@@ -580,6 +815,10 @@ def main(argv=None):
     s = sub.add_parser("apply", help="apply: linkedin | hirist | google | url <URL...>")
     s.add_argument("platform", choices=["linkedin", "hirist", "google", "url"])
     s.add_argument("urls", nargs="*", help="for `apply url`")
+    s.add_argument("--url", default="", help="prepare from one job URL")
+    s.add_argument("--jd", default="", help="optional job-description text file")
+    s.add_argument("--title", default="", help="job title")
+    s.add_argument("--company", default="", help="company name")
     s.add_argument("-k", "--keywords", nargs="+", help='e.g. -k "Python Developer" "Backend Engineer"')
     s.add_argument("-l", "--location")
     s.add_argument("-n", "--limit", type=int)
@@ -603,10 +842,15 @@ def main(argv=None):
 
     s = sub.add_parser("prepare", help="generate a tailored resume and cover letter for a manual application")
     s.add_argument("--jd", help="optional text file with the job description (otherwise fetched from URL)")
+    s.add_argument("--jd-text", help=argparse.SUPPRESS)
     s.add_argument("--url", required=True, help="job posting URL")
     s.add_argument("--title", default="", help="job title (defaults to the tailored resume headline)")
     s.add_argument("--company", default="", help="company name (defaults to the URL hostname)")
     s.set_defaults(fn=cmd_prepare)
+
+    s = sub.add_parser("batch-csv", help="prepare resumes and cover letters from data/Jobs.csv")
+    s.add_argument("--csv", default=str(Path("data") / "Jobs.csv"), help="CSV file containing job links")
+    s.set_defaults(fn=cmd_batch_csv)
 
     s = sub.add_parser("history", help="show applications log (with links)")
     s.add_argument("-n", type=int, default=50)

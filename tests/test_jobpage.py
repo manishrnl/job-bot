@@ -54,6 +54,18 @@ class TestJobPageExtraction(unittest.TestCase):
         self.assertEqual(result["company"], "Example Co")
         self.assertIn("REST APIs", result["jd"])
 
+    def test_missing_title_does_not_discard_a_job_description(self):
+        description = "Build and maintain cloud services, APIs, and distributed systems. " * 4
+        markup = (
+            '<html><head><meta property="og:description" '
+            f'content="{description}"></head><body></body></html>'
+        )
+        with mock.patch.object(jobpage, "_fetch_html", return_value=("https://jobs.example/job", markup)):
+            result = jobpage.extract("https://jobs.example/job")
+
+        self.assertEqual(result["title"], "")
+        self.assertIn("distributed systems", result["jd"])
+
     def test_reports_when_page_has_no_full_job_description(self):
         markup = '<html><head><title>Java Engineer</title></head><body>Log in</body></html>'
         with mock.patch.object(jobpage, "_fetch_html", return_value=("https://example.com/job", markup)):

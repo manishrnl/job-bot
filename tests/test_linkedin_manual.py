@@ -1,4 +1,5 @@
 import tempfile
+import csv
 import json
 import runpy
 import unittest
@@ -12,6 +13,32 @@ from jobbot.platforms import linkedin, linkedin_public
 
 
 class TestLinkedInManualPreparation(unittest.TestCase):
+    def test_jobs_csv_removes_successes_and_marks_errors(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_csv_update")
+        update_csv = cli["_update_jobs_csv"]
+
+        with tempfile.TemporaryDirectory() as temp:
+            csv_path = Path(temp) / "Jobs.csv"
+            with csv_path.open("w", encoding="utf-8-sig", newline="") as csv_file:
+                writer = csv.DictWriter(csv_file, fieldnames=["Link", "Role", "Status"])
+                writer.writeheader()
+                writer.writerow({"Link": "https://jobs.example.com/success", "Role": "Engineer", "Status": "Open"})
+                writer.writerow({"Link": "https://jobs.example.com/error", "Role": "Analyst", "Status": "Open"})
+
+            update_csv(
+                csv_path,
+                delete_urls={"https://jobs.example.com/success"},
+                status_urls={"https://jobs.example.com/error": "Error"},
+            )
+
+            with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+                rows = list(csv.DictReader(csv_file))
+
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]["Link"], "https://jobs.example.com/error")
+            self.assertEqual(rows[0]["Status"], "Error")
+
     def test_prepare_command_fetches_job_fields_from_url_without_jd_file(self):
         cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
         cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")

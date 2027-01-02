@@ -322,7 +322,9 @@ class TestGoogleJobSearch(unittest.TestCase):
                  mock.patch.object(cli["prof"], "load", return_value=profile), \
                  mock.patch.object(cli["jobpage"], "extract", return_value=details), \
                  mock.patch.object(cli["tailor"], "tailor", return_value=({"headline": "Software Engineer"}, report)) as tailor_resume, \
+                 mock.patch.object(cli["coverletter"], "write", return_value={"body": "Cover letter"}), \
                  mock.patch.object(cli["render"], "save", return_value=resume_pdf), \
+                 mock.patch.object(cli["render"], "save_cover_letter", return_value=resume_pdf.with_name("resume-cover.pdf")), \
                  mock.patch.object(cli["render"], "slug", return_value="Acme_Software_Engineer"), \
                  mock.patch.object(cli["tracker"], "record") as record_job, \
                  mock.patch.object(cli["console"], "status") as status:
@@ -331,11 +333,11 @@ class TestGoogleJobSearch(unittest.TestCase):
 
             tailor_resume.assert_called_once_with(profile, details["jd"], details["title"], details["company"])
             self.assertTrue(resume_pdf.with_suffix(".json").is_file())
-            record_job.assert_called_once_with(
-                "manual", details["url"], details["title"], details["company"],
-                details["url"], "apply_manually", report["score"], resume_pdf,
-                "Resume tailored from job URL; apply manually.",
-            )
+            record_job.assert_called_once()
+            record_args = record_job.call_args.args
+            self.assertEqual(record_args[:8],
+                ("manual", details["url"], details["title"], details["company"],
+                 details["url"], "apply_manually", report["score"], resume_pdf))
 
     def test_tailor_url_records_resume_for_manual_follow_up(self):
         cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"

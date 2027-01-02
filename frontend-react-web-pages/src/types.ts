@@ -48,6 +48,7 @@ export interface DashboardData {
   recent: ApplicationRow[];
   lastUpdated: string;
   version: string;
+  statuses: string[];
 }
 
 export interface ApplicationsData {
@@ -78,6 +79,7 @@ export type JobAction =
   | "LINKEDIN_APPLY"
   | "GOOGLE_JOBS"
   | "BUILD_RESUME"
+  | "PREPARE_CSV_BATCH"
   | "LINKEDIN_LOGIN";
 
 export interface JobTaskRequest {
@@ -89,6 +91,9 @@ export interface JobTaskRequest {
   posted: string;
   dryRun: boolean;
   confirmSubmission: boolean;
+  title: string;
+  company: string;
+  description: string;
 }
 
 export interface JobTask {

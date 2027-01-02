@@ -11,8 +11,10 @@ from urllib.parse import parse_qs, unquote, urlsplit
 
 from .dashboard_data import (
     ApplicationWorkbook,
+    CSVApplicationData,
     DashboardWorkbookError,
     InvalidStatus,
+    STATUS_OPTIONS,
     WorkbookBusy,
     WorkbookConflict,
 )
@@ -21,6 +23,8 @@ ROOT = Path(__file__).resolve().parents[1]
 FRONTEND_DIST = ROOT / "frontend-react-web-pages" / "dist"
 LOGGER = logging.getLogger("jobbot.dashboard")
 SERVICE = ApplicationWorkbook()
+CSV_SERVICE = CSVApplicationData()
+CSV_PATH = CSV_SERVICE.path
 
 
 class DashboardHTTPServer(ThreadingHTTPServer):
@@ -31,6 +35,7 @@ class DashboardHTTPServer(ThreadingHTTPServer):
 class DashboardRequestHandler(BaseHTTPRequestHandler):
     server_version = "JobBotDashboard/1.0"
     service = SERVICE
+    csv_service = CSV_SERVICE
 
     def do_GET(self) -> None:
         if not self._is_local_request():
@@ -73,6 +78,47 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
             LOGGER.exception("Unexpected dashboard status update failure")
             self._send_json(500, {"error": "Could not update applications.xlsm."})
 
+    def do_POST(self) -> None:
+        if not self._is_local_request(check_origin=True):
+            self._send_json(403, {"error": "Workbook updates are restricted to the local dashboard."})
+            return
+        request_path = urlsplit(self.path).path
+        if request_path == "/api/csv-applications/row/delete":
+            try:
+                body = self._read_json()
+                row_id = body.get("id")
+                version = body.get("version")
+                if not all(isinstance(value, str) and value for value in (row_id, version)):
+                    self._send_json(400, {"error": "The job and CSV version are required."})
+                    return
+                result = self.csv_service.delete_row(row_id, version)
+                self._send_json(200, result)
+            except WorkbookConflict as exc:
+                self._send_json(409, {"error": str(exc)})
+            except WorkbookBusy as exc:
+                self._send_json(423, {"error": str(exc)})
+            except DashboardWorkbookError as exc:
+                self._send_json(503, {"error": str(exc)})
+            except (ValueError, json.JSONDecodeError) as exc:
+                self._send_json(400, {"error": str(exc) or "Invalid JSON request."})
+            except Exception:
+                LOGGER.exception("Unexpected CSV row deletion failure")
+                self._send_json(500, {"error": "Could not delete the CSV row."})
+            return
+        if request_path != "/api/delete-na-resume-column":
+            self._send_json(404, {"error": "API route not found."})
+            return
+        try:
+            result = self.service.delete_na_resume_rows()
+            self._send_json(200, result)
+        except WorkbookBusy as exc:
+            self._send_json(423, {"error": str(exc)})
+        except DashboardWorkbookError as exc:
+            self._send_json(503, {"error": str(exc)})
+        except Exception:
+            LOGGER.exception("Unexpected N/A resume cleanup failure")
+            self._send_json(500, {"error": "Could not delete N/A resume rows."})
+
     def _handle_api_get(self, path: str, query: dict[str, list[str]]) -> None:
         try:
             if path == "/api/health":
@@ -82,6 +128,7 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
                     "total": len(snapshot["rows"]),
                     "lastUpdated": snapshot["lastUpdated"],
                     "version": snapshot["version"],
+                    "statuses": list(STATUS_OPTIONS),
                 })
                 return
             if path == "/api/dashboard":
@@ -97,6 +144,19 @@ class DashboardRequestHandler(BaseHTTPRequestHandler):
                     page_size=page_size,
                     sort_by=self._query_value(query, "sort", "Date"),
                     sort_dir=self._query_value(query, "direction", "desc"),
+                )
+                self._send_json(200, result)
+                return
+            if path == "/api/csv-applications":
+                page = self._query_int(query, "page", 1)
+                page_size = self._query_int(query, "page_size", 50)
+                result = self.csv_service.list_applications(
+                    search=self._query_value(query, "search"),
+                    status_filter=self._query_value(query, "filter", "ALL"),
+                    page=page,
+                    page_size=page_size,
+                    sort_by=self._query_value(query, "sort", "No"),
+                    sort_dir=self._query_value(query, "direction", "asc"),
                 )
                 self._send_json(200, result)
                 return

@@ -19,6 +19,7 @@ import { JobBotPage } from "./pages/JobBotPage";
 import { JobBotTerminalPage } from "./pages/JobBotTerminalPage";
 import { JobBotHistoryPage } from "./pages/JobBotHistoryPage";
 import { SettingsPage } from "./pages/SettingsPage";
+import CSVProfile from  "./pages/CSVProfilePage";
 
 export type Theme = "light" | "dark";
 
@@ -31,7 +32,8 @@ function storedSidebarHidden(): boolean {
 }
 
 function pageTitle(path: string): string {
-  if (path.startsWith("/applications")) return "Applications Dashboard";
+  if (path.startsWith("/excel-applications") || path.startsWith("/applications") || path.startsWith("/application"))
+    return "Applications Dashboard";
   if (path.startsWith("/overview")) return "Overview";
   if (path.startsWith("/jobbot/terminal")) return "Bot Terminal";
   if (path.startsWith("/jobbot/history")) return "Run History";
@@ -128,11 +130,13 @@ function Workspace({
   const updateSearch = (value: string) => {
     setSearch(value);
     const params = new URLSearchParams(
-      location.pathname.startsWith("/applications") ? location.search : "",
+      ["/excel-applications", "/applications", "/application"].some((path) => location.pathname.startsWith(path))
+        ? location.search
+        : "",
     );
     if (value) params.set("search", value);
     else params.delete("search");
-    const target = `/applications${params.size ? `?${params.toString()}` : ""}`;
+    const target = `/excel-applications${params.size ? `?${params.toString()}` : ""}`;
     if (`${location.pathname}${location.search}` !== target) {
       navigate(target, { replace: true });
     }
@@ -143,7 +147,7 @@ function Workspace({
     const value = search.trim();
     const params = new URLSearchParams();
     if (value) params.set("search", value);
-    navigate(`/applications${params.size ? `?${params.toString()}` : ""}`);
+    navigate(`/excel-applications${params.size ? `?${params.toString()}` : ""}`);
   };
 
   const signOut = async () => {
@@ -171,8 +175,11 @@ function Workspace({
           <NavLink to="/overview" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
             <span className="sidebar-icon">📊</span><span>Overview</span>
           </NavLink>
-          <NavLink to="/applications" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
-            <span className="sidebar-icon">📋</span><span>Applications</span>
+          <NavLink to="/excel-applications" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">🦚</span><span>Excel Applications</span>
+          </NavLink>
+          <NavLink to="/csv-application" className={({ isActive }) => isActive ? "sidebar-link active" : "sidebar-link"}>
+            <span className="sidebar-icon">📑</span><span>CSV Applications</span>
           </NavLink>
         </nav>
         <div className="sidebar-section-label sidebar-bot-label">BOT STUDIO</div>
@@ -256,11 +263,14 @@ function Workspace({
         <Routes>
           <Route path="/" element={<HomePage />} />
           <Route path="/overview" element={<DashboardPage />} />
+          <Route path="/excel-applications" element={<ApplicationsPage />} />
           <Route path="/applications" element={<ApplicationsPage />} />
+          <Route path="/application" element={<ApplicationsPage />} />
           <Route path="/jobbot" element={<JobBotPage />} />
           <Route path="/jobbot/terminal" element={<JobBotTerminalPage />} />
           <Route path="/jobbot/terminal/:id" element={<JobBotTerminalPage />} />
           <Route path="/jobbot/history" element={<JobBotHistoryPage />} />
+            <Route path="/csv-application" element={<CSVProfile />} />
           <Route
             path="/settings"
             element={

@@ -593,9 +593,9 @@ def _build_visualise_data_sheet(workbook):
         )
 
     applied_count = status_count("Applied")
-    pending_count = status_count("Apply Manually", "Draft-Saved", "Draft-Local", "Pending")
-    error_count = status_count("Error", "Stuck", "Login Error", "Invalid URL")
-    excluded_count = status_count("Excluded", "Low-Fit", "Low Fit", "Low-Match", "Low Match")
+    pending_count = status_count("Apply Manually", "Draft")
+    error_count = status_count("Error", "Invalid URL")
+    excluded_count = status_count("Low-Fit", "2+ Years Of Exp.")
     total_count = f'=MAX(COUNTA({title_range})-1,0)' if title_range else "=0"
     active_count = f"={applied_count[1:]}+{pending_count[1:]}"
     other_count = (
@@ -824,19 +824,19 @@ def _build_visualise_data_sheet(workbook):
         stopIfTrue=True,
     )
     pending_rule = FormulaRule(
-        formula=['OR($J27="Apply Manually",$J27="Draft-Saved",$J27="Draft-Local",$J27="Pending")'],
+        formula=['OR($J27="Apply Manually",$J27="Draft")'],
         fill=PatternFill("solid", fgColor="FFEB9C"),
         font=Font(color="9C6500", bold=True),
         stopIfTrue=True,
     )
     error_rule = FormulaRule(
-        formula=['OR($J27="Error",$J27="Stuck",$J27="Login Error",$J27="Invalid URL")'],
+        formula=['OR($J27="Error",$J27="Invalid URL")'],
         fill=PatternFill("solid", fgColor="FFC7CE"),
         font=Font(color="9C0006", bold=True),
         stopIfTrue=True,
     )
     excluded_rule = FormulaRule(
-        formula=['OR($J27="Excluded",$J27="Low-Fit",$J27="Low-Match",$J27="Closed")'],
+        formula=['OR($J27="Low-Fit",$J27="2+ Years Of Exp.")'],
         fill=PatternFill("solid", fgColor="E2E8F0"),
         font=Font(color="475569", bold=True),
         stopIfTrue=True,

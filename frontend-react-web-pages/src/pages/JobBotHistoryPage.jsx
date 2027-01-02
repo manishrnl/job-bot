@@ -8,6 +8,7 @@ const ACTION_LABELS = {
   LINKEDIN_APPLY: "LinkedIn apply",
   GOOGLE_JOBS: "Google Jobs",
   BUILD_RESUME: "Build targeted resume",
+  PREPARE_CSV_BATCH: "CSV resume + cover letter batch",
   LINKEDIN_LOGIN: "LinkedIn sign-in",
 };
 
@@ -79,7 +80,7 @@ export function JobBotHistoryPage() {
             <option value="QUEUED">Queued</option>
           </select>
         </div>
-        {error ? <div className="inline-warning" role="alert">{error}</div> : null}
+        {error ? <div className="inline-error" role="alert">{error}</div> : null}
         {filtered.length ? (
           <div className="history-list">
             {filtered.map((task) => (

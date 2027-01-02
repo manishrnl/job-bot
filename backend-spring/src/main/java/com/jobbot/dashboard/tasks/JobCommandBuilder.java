@@ -38,14 +38,25 @@ public class JobCommandBuilder {
       case LINKEDIN_LOGIN -> command.addAll(List.of("login", "linkedin"));
       case BUILD_RESUME -> {
         String role = request.keywords() == null ? "" : request.keywords().trim();
-        command.add("build");
-        if (!role.isBlank()) command.addAll(List.of("--role", role));
+        String title = request.title() == null ? "" : request.title().trim();
+        String company = request.company() == null ? "" : request.company().trim();
+        String description = request.description() == null ? "" : request.description().trim();
         String url = request.url() == null ? "" : request.url().trim();
         if (!url.isBlank()) {
           validateJobUrl(url);
-          command.addAll(List.of("--url", url));
+          command.addAll(List.of("prepare", "--url", url));
+          if (!title.isBlank()) command.addAll(List.of("--title", title));
+          if (!company.isBlank()) command.addAll(List.of("--company", company));
+          if (!description.isBlank()) command.addAll(List.of("--jd-text", description));
+        } else {
+          command.add("build");
+          if (!role.isBlank()) command.addAll(List.of("--role", role));
         }
       }
+      case PREPARE_CSV_BATCH -> command.addAll(List.of(
+          "batch-csv",
+          "--csv",
+          root.resolve("data").resolve("Jobs.csv").toString()));
       case LINKEDIN_SEARCH, LINKEDIN_APPLY -> addLinkedInSearch(command, request);
       case GOOGLE_JOBS -> {
         if (splitKeywords(request.keywords()).stream().anyMatch(this::isHttpUrl)) {
