@@ -33,6 +33,7 @@ class TestDashboardHTTP(unittest.TestCase):
 
         service = ApplicationWorkbook(self.workbook_path)
         csv_path = Path(self.temp.name) / "Jobs.csv"
+        self.csv_path = csv_path
         with csv_path.open("w", encoding="utf-8-sig", newline="") as csv_file:
             writer = csv.writer(csv_file)
             writer.writerow(["No", "Link", "Role", "Company", "Status"])
@@ -98,6 +99,22 @@ class TestDashboardHTTP(unittest.TestCase):
             applications["rows"][0]["links"]["Link"],
             "https://example.com/jobs/101",
         )
+
+    def test_duplicate_links_are_removed_from_csv_and_page(self):
+        with self.csv_path.open("a", encoding="utf-8-sig", newline="") as csv_file:
+            csv_file.write(
+                '2,https://example.com/jobs/101,Other Role,Other Company,Closed\n'
+                '3,https://example.com/jobs/202,Analyst,ExampleCo,Open\n'
+            )
+
+        with urlopen(f"{self.base_url}/api/csv-applications") as response:
+            applications = json.load(response)
+
+        self.assertEqual(applications["total"], 2)
+        with self.csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+            rows = list(csv.reader(csv_file))
+        links = [row[1] for row in rows[1:] if len(row) > 1]
+        self.assertEqual(len(links), len(set(links)))
 
     def test_api_applications_keeps_rows_with_na_resume(self):
         workbook = load_workbook(self.workbook_path)

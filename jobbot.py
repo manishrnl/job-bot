@@ -14,6 +14,7 @@ from rich.table import Table
 from jobbot import ai, ats, coverletter, jobpage, render, tailor, tracker
 from jobbot import profile as prof
 from jobbot.config import CFG, LEGACY_PROFILE_PATH, OUT, PROFILE_PATH, save_settings
+from jobbot.dashboard_data import deduplicate_jobs_csv
 from jobbot.pipeline import console, report_table, tailored_resume
 
 LOGIN_URLS = {
@@ -477,15 +478,14 @@ def cmd_prepare(a):
 
 def _update_jobs_csv(csv_path, delete_urls=None, status_urls=None):
     """Delete prepared rows and mark failed rows in the source Jobs CSV."""
+    csv_path = Path(csv_path)
+    deduplicate_jobs_csv(csv_path)
     delete_urls = {str(url).strip() for url in (delete_urls or ()) if str(url).strip()}
     status_urls = {
         str(url).strip(): status
         for url, status in (status_urls or {}).items()
         if str(url).strip()
     }
-    if not delete_urls and not status_urls:
-        return
-
     with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
         reader = csv.DictReader(csv_file)
         fieldnames = [str(header).strip() for header in (reader.fieldnames or []) if header is not None]
@@ -535,6 +535,7 @@ def cmd_batch_csv(a):
             ), csv_path)
     if not csv_path.is_file():
         raise SystemExit(f"Jobs CSV not found: {csv_path}")
+    deduplicate_jobs_csv(csv_path)
 
     profile_data = prof.load()
     rows = []

@@ -64,6 +64,63 @@ def _normalize_header(value: object) -> str:
     return re.sub(r"\s+", " ", str(value or "").strip().lower())
 
 
+def deduplicate_jobs_csv(path: Path) -> int:
+    """Keep the first CSV row for each non-empty Link value and rewrite the file."""
+    csv_path = Path(path)
+    with csv_path.open("r", encoding="utf-8-sig", newline="") as csv_file:
+        records = list(csv.reader(csv_file))
+    if not records:
+        return 0
+
+    headers = [str(header).strip() for header in records[0]]
+    link_index = next(
+        (
+            index for index, header in enumerate(headers)
+            if _normalize_header(header) in {"link", "job link", "job url", "url", "linkedin job"}
+        ),
+        None,
+    )
+    if link_index is None:
+        return 0
+
+    retained = [records[0]]
+    seen_links: set[str] = set()
+    removed = 0
+    for record in records[1:]:
+        link = str(record[link_index].strip()) if len(record) > link_index else ""
+        if link:
+            if link in seen_links:
+                removed += 1
+                continue
+            seen_links.add(link)
+        retained.append(record)
+
+    if removed:
+        temporary_path: Path | None = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                mode="w",
+                encoding="utf-8-sig",
+                newline="",
+                prefix=".jobs-",
+                suffix=".csv",
+                dir=csv_path.parent,
+                delete=False,
+            ) as temporary:
+                temporary_path = Path(temporary.name)
+                writer = csv.writer(temporary, lineterminator="\n")
+                writer.writerows(retained)
+            os.replace(temporary_path, csv_path)
+        except PermissionError as exc:
+            raise WorkbookBusy(
+                "Could not save Jobs.csv. Close it in Excel or other applications, then retry."
+            ) from exc
+        finally:
+            if temporary_path is not None and temporary_path.exists():
+                temporary_path.unlink()
+    return removed
+
+
 def _json_value(value: object) -> object:
     if isinstance(value, (dt.datetime, dt.date, dt.time)):
         return value.isoformat()
@@ -286,6 +343,7 @@ class CSVApplicationData:
 
     def snapshot(self) -> dict[str, object]:
         with self._lock:
+            deduplicate_jobs_csv(self.path)
             for _ in range(2):
                 version = self._version()
                 if self._cached_version == version and self._cached_snapshot is not None:
