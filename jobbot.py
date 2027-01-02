@@ -2,6 +2,7 @@
 """jobbot: LinkedIn-profile -> tailored ATS resume -> auto apply. Run `./jb` for the menu or `./jb -h`."""
 import argparse
 import csv
+import hashlib
 import json
 import os
 import sys
@@ -420,8 +421,8 @@ def cmd_manual(a):
 
 
 def cmd_prepare(a):
-    jd_path = Path(a.jd).expanduser() if a.jd else None
-    jd = getattr(a, "jd_text", "").strip()
+    jd_path = Path(a.jd).expanduser() if getattr(a, "jd", None) else None
+    jd = str(getattr(a, "jd_text", "") or "").strip()
     if jd_path:
         if not jd_path.is_file():
             raise SystemExit(f"Job description file not found: {jd_path}")
@@ -429,15 +430,18 @@ def cmd_prepare(a):
         if not jd:
             raise SystemExit(f"Job description file is empty: {jd_path}")
 
-    url = a.url.strip()
-    if not urlsplit(url).scheme:
-        url = "https://" + url
-    parsed_url = urlsplit(url)
-    if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
-        raise SystemExit("Job URL must be a valid http or https URL")
+    url = str(getattr(a, "url", "") or "").strip()
+    if url:
+        if not urlsplit(url).scheme:
+            url = "https://" + url
+        parsed_url = urlsplit(url)
+        if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
+            raise SystemExit("Job URL must be a valid http or https URL")
 
     page_job = {}
-    if not jd or not a.title.strip() or not a.company.strip():
+    title_override = str(getattr(a, "title", "") or "").strip()
+    company_override = str(getattr(a, "company", "") or "").strip()
+    if url and (not jd or not title_override or not company_override):
         from jobbot import jobpage
         try:
             page_job = jobpage.extract(url)
@@ -449,8 +453,11 @@ def cmd_prepare(a):
     if not jd:
         raise SystemExit("No job description was available from the URL or --jd file")
 
-    title = a.title.strip() or page_job.get("title", "")
-    company = a.company.strip() or page_job.get("company", "") or (parsed_url.hostname or "").removeprefix("www.")
+    title = str(getattr(a, "title", "") or "").strip() or page_job.get("title", "")
+    company = str(getattr(a, "company", "") or "").strip() or page_job.get("company", "")
+    if url and not company:
+        company = parsed_url.hostname or ""
+        company = company.removeprefix("www.")
     profile_data = prof.load()
     with console.status("Tailoring resume and cover letter..."):
         resume, report = tailor.tailor(profile_data, jd, title, company)
@@ -470,7 +477,8 @@ def cmd_prepare(a):
 
     jd_source = jd_path.name if jd_path else "fetched from job page"
     note = f"Cover letter PDF: {cover_pdf}; job description: {jd_source}"
-    tracker.record("manual", url, title, company, url, "apply_manually",
+    job_id = url or "jd:" + hashlib.sha256(jd.encode("utf-8")).hexdigest()[:20]
+    tracker.record("manual", job_id, title, company, url, "apply_manually",
                    report["score"], resume_pdf, note)
     report_table(report, resume_pdf)
     console.print(f"\n[green]Status:[/] Apply Manually\nResume: {resume_pdf}\nCover letter: {cover_pdf}")
@@ -844,7 +852,7 @@ def main(argv=None):
     s = sub.add_parser("prepare", help="generate a tailored resume and cover letter for a manual application")
     s.add_argument("--jd", help="optional text file with the job description (otherwise fetched from URL)")
     s.add_argument("--jd-text", help=argparse.SUPPRESS)
-    s.add_argument("--url", required=True, help="job posting URL")
+    s.add_argument("--url", default="", help="optional job posting URL")
     s.add_argument("--title", default="", help="job title (defaults to the tailored resume headline)")
     s.add_argument("--company", default="", help="company name (defaults to the URL hostname)")
     s.set_defaults(fn=cmd_prepare)

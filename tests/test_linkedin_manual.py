@@ -77,6 +77,38 @@ class TestLinkedInManualPreparation(unittest.TestCase):
             metadata = json.loads(resume_pdf.with_suffix(".json").read_text(encoding="utf-8"))
             self.assertEqual(metadata["job"]["jd_source"], "job page")
 
+    def test_prepare_command_accepts_jd_only_without_url(self):
+        cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
+        cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")
+        resume = {"headline": "Java Engineer"}
+        report = {"score": 90}
+
+        with tempfile.TemporaryDirectory() as temp:
+            temp_path = Path(temp)
+            resume_pdf = temp_path / "resume.pdf"
+            cover_pdf = temp_path / "cover_letter.pdf"
+            with mock.patch.object(cli["prof"], "load", return_value={"name": "Candidate"}), \
+                 mock.patch.object(cli["tailor"], "tailor", return_value=(resume, report)) as tailor_resume, \
+                 mock.patch.object(cli["coverletter"], "write", return_value="Cover letter body"), \
+                 mock.patch.object(cli["render"], "slug", return_value="acme_java_engineer"), \
+                 mock.patch.object(cli["render"], "save", return_value=resume_pdf), \
+                 mock.patch.object(cli["render"], "save_cover_letter", return_value=cover_pdf), \
+                 mock.patch.object(cli["tracker"], "record") as record, \
+                 mock.patch.dict(cli["cmd_prepare"].__globals__, {"report_table": lambda *_: None}):
+                cli["cmd_prepare"](SimpleNamespace(
+                    jd=None,
+                    jd_text="Java and Spring Boot role",
+                    url="",
+                    title="Java Engineer",
+                    company="Example Co",
+                ))
+
+            tailor_resume.assert_called_once_with(
+                {"name": "Candidate"}, "Java and Spring Boot role", "Java Engineer", "Example Co")
+            args = record.call_args.args
+            self.assertTrue(args[1].startswith("jd:"))
+            self.assertEqual(args[2:6], ("Java Engineer", "Example Co", "", "apply_manually"))
+
     def test_prepare_command_saves_and_tracks_manual_documents(self):
         cli_path = Path(__file__).resolve().parents[1] / "jobbot.py"
         cli = runpy.run_path(str(cli_path), run_name="jobbot_cli")

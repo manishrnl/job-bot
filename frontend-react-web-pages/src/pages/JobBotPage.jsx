@@ -5,28 +5,28 @@ import { PageHeading } from "../components/PageHeading";
 
 const ACTIONS = [
   {
-    id: "LINKEDIN_SEARCH",
-    label: "Scrape Jobs from LinkedIn",
-    description: "Search LinkedIn jobs with an optional dry run or live submissions.",
-  },
-  {
     id: "LINKEDIN_APPLY",
-    label: "LinkedIn apply",
-    description: "Run LinkedIn application work; live submission requires extra confirmation.",
+    label: "Prepare resume from LinkedIn",
+    description: "Prepare LinkedIn applications with an optional dry run or live submissions.",
   },
   {
     id: "GOOGLE_JOBS",
-    label: "Scrape jobs from Google",
-    description: "Discover jobs or prepare documents for manual applications.",
+    label: "Prepare resume from Google",
+    description: "Discover Google jobs or prepare resumes for manual applications.",
   },
   {
     id: "BUILD_RESUME",
-    label: "Build resume + cover letter from a job URL",
-    description: "Read a job posting and tailor a resume and cover letter to that role.",
+    label: "Resume + cover letter from URL only",
+    description: "Fetch the job description from the URL, then tailor both documents.",
+  },
+  {
+    id: "BUILD_RESUME_URL_JD",
+    label: "Resume + cover letter from URL and Job Description",
+    description: "Fetch URL details and use the supplied job description instead.",
   },
   {
     id: "PREPARE_CSV_BATCH",
-    label: "Prepare resume + cover letter from CSV file (batch)",
+    label: "Prepare resume + cover letter from CSV files",
     description: "Read data/Jobs.csv one row at a time and prepare documents for every valid job link.",
   },
   {
@@ -37,7 +37,7 @@ const ACTIONS = [
 ];
 
 const EMPTY_REQUEST = {
-  action: "LINKEDIN_SEARCH",
+  action: "LINKEDIN_APPLY",
   keywords: "",
   url: "",
   jobData: "",
@@ -177,7 +177,7 @@ export function JobBotPage() {
             </select>
           </label>
 
-          {form.action === "BUILD_RESUME" ? (
+          {["BUILD_RESUME", "BUILD_RESUME_URL_JD"].includes(form.action) ? (
             <>
               <label>
                 <span>Job posting URL</span>
@@ -191,17 +191,24 @@ export function JobBotPage() {
                 />
                 <small>Used to open the job posting and confirm the application URL.</small>
               </label>
-              <label>
-                <span>Complete job data <span className="optional-label">Optional</span></span>
-                <textarea
-                  maxLength={50000}
-                  onChange={(event) => updateForm("jobData", event.target.value)}
-                  placeholder={"Job title: Associate Software Engineer\nCompany: Example Co\nLocation: Remote\n\nPaste the complete job description, responsibilities, requirements, and qualifications here."}
-                  rows={10}
-                  value={form.jobData}
-                />
-                <small>Paste the full job posting details. This text is used directly if the page is blocked or incomplete.</small>
-              </label>
+              {form.action !== "BUILD_RESUME" ? (
+                <label>
+                  <span>Complete job data</span>
+                  <textarea
+                    maxLength={50000}
+                    onChange={(event) => updateForm("jobData", event.target.value)}
+                    placeholder={"Job title: Associate Software Engineer\nCompany: Example Co\nLocation: Remote\n\nPaste the complete job description, responsibilities, requirements, and qualifications here."}
+                    required
+                    rows={10}
+                    value={form.jobData}
+                  />
+                  <small>
+                    {form.action === "BUILD_RESUME_URL_JD"
+                      ? "The pasted JD overrides the description fetched from the URL."
+                      : "This job description is used directly; no URL is needed."}
+                  </small>
+                </label>
+              ) : null}
             </>
           ) : null}
 

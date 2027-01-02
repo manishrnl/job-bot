@@ -108,6 +108,30 @@ class JobCommandBuilderTest {
   }
 
   @Test
+  void buildResumeUrlAndJdPassesBothInputs() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME_URL_JD, "", "https://naukri.com/job/123", "",
+        null, "", true, false,
+        "", "", "Job title: Java Engineer\nCompany: Example Co\nBuild REST APIs."));
+
+    assertTrue(command.containsAll(List.of("prepare", "--url", "https://naukri.com/job/123",
+        "--title", "Java Engineer", "--company", "Example Co")));
+    assertTrue(command.contains("--jd-text"));
+  }
+
+  @Test
+  void buildResumeJdOnlyDoesNotRequireUrl() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME_JD, "", "", "",
+        null, "", true, false,
+        "", "", "Job title: Backend Engineer\nCompany: Example Co\nBuild APIs."));
+
+    assertTrue(command.contains("prepare"));
+    assertFalse(command.contains("--url"));
+    assertTrue(command.contains("--jd-text"));
+  }
+
+  @Test
   void buildResumeRejectsNonHttpJobUrls() {
     assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
         JobAction.BUILD_RESUME, "", "file:///etc/passwd", "", null, "", true, false)));

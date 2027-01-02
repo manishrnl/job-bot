@@ -79,6 +79,7 @@ export type JobAction =
   | "LINKEDIN_APPLY"
   | "GOOGLE_JOBS"
   | "BUILD_RESUME"
+  | "BUILD_RESUME_URL_JD"
   | "PREPARE_CSV_BATCH"
   | "LINKEDIN_LOGIN";
 

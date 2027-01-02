@@ -8,6 +8,7 @@ const ACTION_LABELS = {
   LINKEDIN_APPLY: "LinkedIn apply",
   GOOGLE_JOBS: "Google Jobs",
   BUILD_RESUME: "Build targeted resume",
+  BUILD_RESUME_URL_JD: "Build targeted resume from URL + JD",
   PREPARE_CSV_BATCH: "CSV resume + cover letter batch",
   LINKEDIN_LOGIN: "LinkedIn sign-in",
 };

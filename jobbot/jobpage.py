@@ -2,6 +2,7 @@
 import json
 import re
 import urllib.request
+import urllib.error
 from html import unescape
 from html.parser import HTMLParser
 from urllib.parse import urlsplit
@@ -154,6 +155,23 @@ def _fetch_html(url):
         return response.geturl(), response.read().decode(charset, "replace")
 
 
+def _fetch_html_with_browser(url):
+    from .browser import session
+
+    with session() as (_, _, page):
+        response = page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        page.wait_for_timeout(1500)
+        if response is not None and response.status in {429, 999}:
+            raise urllib.error.HTTPError(
+                page.url,
+                response.status,
+                "The job site is rate limiting automated requests",
+                response.headers,
+                None,
+            )
+        return page.url, page.content()
+
+
 def _extract_linkedin(url):
     match = re.search(r"/jobs/view/(\d+)", urlsplit(url).path, re.I)
     if not match:
@@ -185,7 +203,19 @@ def extract(url):
     if result:
         return result
 
-    final_url, markup = _fetch_html(url)
+    try:
+        final_url, markup = _fetch_html(url)
+    except urllib.error.HTTPError as exc:
+        if exc.code not in {429, 999}:
+            raise
+        try:
+            final_url, markup = _fetch_html_with_browser(url)
+        except Exception as browser_exc:
+            raise RuntimeError(
+                "The job site returned HTTP 429 (Too Many Requests) and blocked automated access. "
+                "Wait a few minutes, reduce repeated attempts, or use URL + Job Description mode "
+                "with the description pasted manually."
+            ) from browser_exc
     parser = _PageParser()
     parser.feed(markup)
     title = ""

@@ -62,6 +62,36 @@ public class JobCommandBuilder {
         if (!company.isBlank()) command.addAll(List.of("--company", company));
         if (!jobData.isBlank()) command.addAll(List.of("--jd-text", jobData));
       }
+      case BUILD_RESUME_URL_JD -> {
+        String url = request.url() == null ? "" : request.url().trim();
+        String jobData = request.jobData() == null ? "" : request.jobData().trim();
+        if (url.isBlank()) throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "Job URL is required for URL plus job-description mode.");
+        if (jobData.isBlank()) throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "Job description is required for URL plus job-description mode.");
+        validateJobUrl(url);
+        command.addAll(List.of("prepare", "--url", url));
+        String title = request.title() == null ? "" : request.title().trim();
+        String company = request.company() == null ? "" : request.company().trim();
+        title = title.isBlank() ? extractJobLabel(jobData, JOB_TITLE_PATTERN) : title;
+        company = company.isBlank() ? extractJobLabel(jobData, COMPANY_PATTERN) : company;
+        if (!title.isBlank()) command.addAll(List.of("--title", title));
+        if (!company.isBlank()) command.addAll(List.of("--company", company));
+        command.addAll(List.of("--jd-text", jobData));
+      }
+      case BUILD_RESUME_JD -> {
+        String jobData = request.jobData() == null ? "" : request.jobData().trim();
+        if (jobData.isBlank()) throw new ResponseStatusException(
+            HttpStatus.BAD_REQUEST, "Job description is required for job-description-only mode.");
+        String title = request.title() == null ? "" : request.title().trim();
+        String company = request.company() == null ? "" : request.company().trim();
+        title = title.isBlank() ? extractJobLabel(jobData, JOB_TITLE_PATTERN) : title;
+        company = company.isBlank() ? extractJobLabel(jobData, COMPANY_PATTERN) : company;
+        command.add("prepare");
+        if (!title.isBlank()) command.addAll(List.of("--title", title));
+        if (!company.isBlank()) command.addAll(List.of("--company", company));
+        command.addAll(List.of("--jd-text", jobData));
+      }
       case PREPARE_CSV_BATCH -> command.addAll(List.of(
           "batch-csv",
           "--csv",

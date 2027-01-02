@@ -8,6 +8,7 @@ import { PageHeading } from "../components/PageHeading";
 import { ScoreBadge, StatusBadge } from "../components/StatusBadge";
 import { findRowHeader, formatDate, isResumeHeader, isUrlHeader, normalizeHeader, resumeUrl, textValue, } from "../utils";
 
+
 const COLUMN_WIDTHS_STORAGE_KEY = "jobbot-dashboard-application-column-widths";
 const MIN_COLUMN_WIDTH = 80;
 const MAX_COLUMN_WIDTH = 800;
@@ -277,7 +278,12 @@ function ApplicationTable({ data, sort, direction, busyId, columnWidths, onColum
                                     title="Delete this row from Jobs.csv"
                                     type="button"
                                 >
-                                    🗑️
+                                    <img
+                                        alt=""
+                                        aria-hidden="true"
+                                        className="delete-row-icon"
+                                        src="/assets/delete.png"
+                                    />
                                 </button>
                             </td>
                             {data.headers.map((header) => (

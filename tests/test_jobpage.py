@@ -1,10 +1,30 @@
 import unittest
 from unittest import mock
+import urllib.error
 
 from jobbot import jobpage
 
 
 class TestJobPageExtraction(unittest.TestCase):
+    def test_http_429_falls_back_to_browser(self):
+        markup = """
+        <html><head><title>Backend Engineer</title>
+        <script type="application/ld+json">
+        {"@context":"https://schema.org","@type":"JobPosting",
+         "title":"Backend Engineer","hiringOrganization":{"name":"Example Co"},
+         "description":"Build and maintain distributed backend services, APIs, databases, and event-driven systems. "}
+        </script></head><body></body></html>
+        """
+        blocked = urllib.error.HTTPError(
+            "https://jobs.example/123", 429, "Too Many Requests", {}, None)
+        with mock.patch.object(jobpage, "_fetch_html", side_effect=blocked), \
+                mock.patch.object(jobpage, "_fetch_html_with_browser",
+                                  return_value=("https://jobs.example/123", markup)):
+            result = jobpage.extract("https://jobs.example/123")
+
+        self.assertEqual(result["title"], "Backend Engineer")
+        self.assertEqual(result["company"], "Example Co")
+
     def test_extracts_linkedin_company_from_page_title(self):
         url = "https://www.linkedin.com/jobs/view/4483955402/"
         job = {
