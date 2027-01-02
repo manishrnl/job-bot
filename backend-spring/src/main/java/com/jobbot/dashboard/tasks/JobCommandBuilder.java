@@ -8,6 +8,8 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -16,6 +18,10 @@ import org.springframework.web.server.ResponseStatusException;
 @Component
 public class JobCommandBuilder {
   private static final List<String> GOOGLE_POSTED_FILTERS = List.of("1h", "24h", "1w");
+  private static final Pattern JOB_TITLE_PATTERN =
+      Pattern.compile("(?im)^\\s*(?:job\\s*title|title|role)\\s*[:=-]\\s*(.+?)\\s*$");
+  private static final Pattern COMPANY_PATTERN =
+      Pattern.compile("(?im)^\\s*(?:company|employer|organization)\\s*[:=-]\\s*(.+?)\\s*$");
   private final Path root;
 
   public JobCommandBuilder(@Value("${jobbot.root:.}") String root) {
@@ -37,21 +43,24 @@ public class JobCommandBuilder {
     switch (request.action()) {
       case LINKEDIN_LOGIN -> command.addAll(List.of("login", "linkedin"));
       case BUILD_RESUME -> {
-        String role = request.keywords() == null ? "" : request.keywords().trim();
+        String url = request.url() == null ? "" : request.url().trim();
+        if (url.isBlank()) {
+          throw new ResponseStatusException(
+              HttpStatus.BAD_REQUEST, "Job URL is required to build a tailored resume.");
+        }
+        validateJobUrl(url);
+        command.addAll(List.of("prepare", "--url", url));
+
         String title = request.title() == null ? "" : request.title().trim();
         String company = request.company() == null ? "" : request.company().trim();
+        String jobData = request.jobData() == null ? "" : request.jobData().trim();
         String description = request.description() == null ? "" : request.description().trim();
-        String url = request.url() == null ? "" : request.url().trim();
-        if (!url.isBlank()) {
-          validateJobUrl(url);
-          command.addAll(List.of("prepare", "--url", url));
-          if (!title.isBlank()) command.addAll(List.of("--title", title));
-          if (!company.isBlank()) command.addAll(List.of("--company", company));
-          if (!description.isBlank()) command.addAll(List.of("--jd-text", description));
-        } else {
-          command.add("build");
-          if (!role.isBlank()) command.addAll(List.of("--role", role));
-        }
+        if (jobData.isBlank()) jobData = description;
+        if (title.isBlank()) title = extractJobLabel(jobData, JOB_TITLE_PATTERN);
+        if (company.isBlank()) company = extractJobLabel(jobData, COMPANY_PATTERN);
+        if (!title.isBlank()) command.addAll(List.of("--title", title));
+        if (!company.isBlank()) command.addAll(List.of("--company", company));
+        if (!jobData.isBlank()) command.addAll(List.of("--jd-text", jobData));
       }
       case PREPARE_CSV_BATCH -> command.addAll(List.of(
           "batch-csv",
@@ -74,6 +83,12 @@ public class JobCommandBuilder {
       }
     }
     return List.copyOf(command);
+  }
+
+  private String extractJobLabel(String jobData, Pattern pattern) {
+    if (jobData == null || jobData.isBlank()) return "";
+    Matcher matcher = pattern.matcher(jobData);
+    return matcher.find() ? matcher.group(1).trim() : "";
   }
 
   private void validateJobUrl(String value) {

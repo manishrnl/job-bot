@@ -29,6 +29,7 @@ function storedColumnWidths() {
         throw error;
     }
 }
+
 function isStatusHeader(header) {
     return ["status", "application status"].includes(normalizeHeader(header));
 }

@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-labelledby="title desc">
+  <title id="title">RNL personal monogram for dark backgrounds</title>
+  <desc id="desc">A bright modern RNL monogram for dark backgrounds.</desc>
+  <defs>
+    <linearGradient id="frame" x1="12" y1="8" x2="116" y2="120" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#60a5fa"/>
+      <stop offset=".48" stop-color="#c084fc"/>
+      <stop offset="1" stop-color="#fbbf24"/>
+    </linearGradient>
+  </defs>
+  <rect x="7" y="7" width="114" height="114" rx="28" fill="#09090b" fill-opacity=".96"/>
+  <rect x="10" y="10" width="108" height="108" rx="25" fill="none" stroke="url(#frame)" stroke-width="6"/>
+  <path d="M29 88V40h20c15 0 23 7 23 18 0 8-5 14-12 17l16 13H60L47 75h-1v13H29Zm17-27h3c6 0 9-2 9-6s-3-6-9-6h-3v12Z" fill="#fff"/>
+  <path d="M74 88V40h15l13 29V40h8v48H96L82 58v30h-8Z" fill="url(#frame)" fill-rule="evenodd"/>
+  <circle cx="102" cy="26" r="5" fill="#fbbf24"/>
+</svg>

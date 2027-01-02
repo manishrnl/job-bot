@@ -86,6 +86,7 @@ export interface JobTaskRequest {
   action: JobAction;
   keywords: string;
   url: string;
+  jobData: string;
   location: string;
   limit: number | null;
   posted: string;

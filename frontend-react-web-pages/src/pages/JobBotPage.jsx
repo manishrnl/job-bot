@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { getTasks, startTask } from "../api";
 import { PageHeading } from "../components/PageHeading";
 
@@ -40,6 +40,7 @@ const EMPTY_REQUEST = {
   action: "LINKEDIN_SEARCH",
   keywords: "",
   url: "",
+  jobData: "",
   title: "",
   company: "",
   description: "",
@@ -163,6 +164,7 @@ export function JobBotPage() {
                   action,
                   dryRun: true,
                   url: "",
+                  jobData: "",
                   posted: action === "GOOGLE_JOBS" ? "" : current.posted,
                   confirmSubmission: false,
                 }));
@@ -178,69 +180,27 @@ export function JobBotPage() {
           {form.action === "BUILD_RESUME" ? (
             <>
               <label>
-                <span>Job posting URL <span className="optional-label">Optional</span></span>
+                <span>Job posting URL</span>
                 <input
                   maxLength={2048}
                   onChange={(event) => updateForm("url", event.target.value)}
                   placeholder="https://company.com/careers/software-engineer"
+                  required
                   type="url"
                   value={form.url}
                 />
-                <small>JobBot reads the posting, and the manual fields below override missing page details.</small>
+                <small>Used to open the job posting and confirm the application URL.</small>
               </label>
-              <div className="jobbot-form-row jobbot-job-details-row">
-                <label>
-                  <span>Job title <span className="optional-label">Optional</span></span>
-                  <input
-                    maxLength={300}
-                    onChange={(event) => updateForm("title", event.target.value)}
-                    placeholder="Associate Software Engineer"
-                    value={form.title}
-                  />
-                </label>
-                <label>
-                  <span>Company <span className="optional-label">Optional</span></span>
-                  <input
-                    maxLength={300}
-                    onChange={(event) => updateForm("company", event.target.value)}
-                    placeholder="Company name"
-                    value={form.company}
-                  />
-                </label>
-              </div>
-              {form.url ? (
-                <label>
-                  <span>Target role <span className="optional-label">Optional</span></span>
-                  <input
-                    maxLength={300}
-                    onChange={(event) => updateForm("keywords", event.target.value)}
-                    placeholder="Leave blank to use the job title"
-                    value={form.keywords}
-                  />
-                  <small>For URL preparation, job title is used when the target role is blank.</small>
-                </label>
-              ) : (
-                <label>
-                  <span>Target role <span className="optional-label">Optional</span></span>
-                  <input
-                    maxLength={300}
-                    onChange={(event) => updateForm("keywords", event.target.value)}
-                    placeholder="Use the saved resume role"
-                    value={form.keywords}
-                  />
-                  <small>Leave blank to use the saved target role.</small>
-                </label>
-              )}
               <label>
-                <span>Job description <span className="optional-label">Optional</span></span>
+                <span>Complete job data <span className="optional-label">Optional</span></span>
                 <textarea
                   maxLength={50000}
-                  onChange={(event) => updateForm("description", event.target.value)}
-                  placeholder="Paste the job description here. This can replace the text if the URL is a listing page or is blocked."
+                  onChange={(event) => updateForm("jobData", event.target.value)}
+                  placeholder={"Job title: Associate Software Engineer\nCompany: Example Co\nLocation: Remote\n\nPaste the complete job description, responsibilities, requirements, and qualifications here."}
                   rows={10}
-                  value={form.description}
+                  value={form.jobData}
                 />
-                <small>When supplied, this description is used directly; you do not need to edit jd.txt.</small>
+                <small>Paste the full job posting details. This text is used directly if the page is blocked or incomplete.</small>
               </label>
             </>
           ) : null}

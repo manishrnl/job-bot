@@ -2167,6 +2167,13 @@ body {
   text-decoration: none;
 }
 
+.sidebar-brand .app-logo {
+  width: 35px;
+  height: 35px;
+  flex: 0 0 35px;
+  object-fit: contain;
+}
+
 .sidebar-brand > span:last-child,
 .sidebar-workbook > span:nth-child(2),
 .profile-details {

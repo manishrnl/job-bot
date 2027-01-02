@@ -60,12 +60,9 @@ class JobCommandBuilderTest {
   }
 
   @Test
-  void buildResumeWithoutRoleUsesSavedSettings() {
-    List<String> command = builder.build(new JobTaskRequest(
-        JobAction.BUILD_RESUME, "", "", "", null, "", true, false));
-
-    assertTrue(command.contains("build"));
-    assertFalse(command.contains("--role"));
+  void buildResumeRequiresJobUrl() {
+    assertThrows(ResponseStatusException.class, () -> builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "", "", "", null, "", true, false)));
   }
 
   @Test
@@ -96,6 +93,18 @@ class JobCommandBuilderTest {
     assertTrue(command.containsAll(List.of("prepare", "--url", "https://naukri.com/job/123")));
     assertTrue(command.containsAll(List.of("--title", "Associate Software Engineer",
         "--company", "Example Co", "--jd-text", "Build Java APIs and React applications.")));
+  }
+
+  @Test
+  void buildResumePassesCompleteJobDataAndExtractsTitleAndCompany() {
+    List<String> command = builder.build(new JobTaskRequest(
+        JobAction.BUILD_RESUME, "", "https://naukri.com/job/123", "",
+        null, "", true, false,
+        "", "",
+        "Job title: Senior Java Engineer\nCompany: Example Co\nLocation: Remote\nBuild REST APIs."));
+
+    assertTrue(command.containsAll(List.of("--title", "Senior Java Engineer",
+        "--company", "Example Co")));
   }
 
   @Test

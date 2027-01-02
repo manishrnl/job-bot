@@ -31,15 +31,30 @@ function storedSidebarHidden(): boolean {
   return localStorage.getItem("jobbot-dashboard-sidebar-hidden") === "true";
 }
 
+function appLogo(): string {
+  return localStorage.getItem("jobbot-dashboard-theme") === "dark" ? "/assets/app-logo-dark.svg" : "/assets/app-logo-light.svg";
+}
+
 function pageTitle(path: string): string {
   if (path.startsWith("/excel-applications") || path.startsWith("/applications") || path.startsWith("/application"))
-    return "Applications Dashboard";
+    return "Excel Applications Dashboard";
+  if (path.startsWith("/csv-application")) return "CSV Applications Dashboard";
   if (path.startsWith("/overview")) return "Overview";
   if (path.startsWith("/jobbot/terminal")) return "Bot Terminal";
   if (path.startsWith("/jobbot/history")) return "Run History";
   if (path.startsWith("/jobbot")) return "JobBot Control Room";
   if (path.startsWith("/settings")) return "Workspace settings";
   return "Welcome to JobBot";
+}
+
+function DocumentTitle() {
+  const location = useLocation();
+
+  useEffect(() => {
+    document.title = pageTitle(location.pathname);
+  }, [location.pathname]);
+
+  return null;
 }
 
 function LocalServiceError({ message, retry }: { message: string; retry: () => void }) {
@@ -164,7 +179,8 @@ function Workspace({
     <div className={`workspace-shell${sidebarHidden ? " sidebar-hidden" : ""}`}>
       <aside className="workspace-sidebar" id="workspace-sidebar">
         <Link className="sidebar-brand" to="/" aria-label="JobBot home">
-          <span className="brand-mark">J</span>
+          <img src={appLogo()} alt="JobBot logo" className="app-logo" />
+          {/*<span className="brand-mark">J</span> */}
           <span><strong>JobBot</strong><small>LOCAL WORKSPACE</small></span>
         </Link>
         <div className="sidebar-section-label">WORKSPACE</div>
@@ -304,6 +320,7 @@ export function App() {
 
   return (
     <BrowserRouter>
+      <DocumentTitle />
       <AuthGate onToggleTheme={toggleTheme} theme={theme} />
     </BrowserRouter>
   );
